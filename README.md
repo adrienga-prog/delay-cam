@@ -68,6 +68,23 @@ Pour allonger le délai, augmenter `RingMemoryBudgetBytes` dans `DelayCamSetting
 - L'aperçu n'est pas miroité pour la caméra frontale (cohérent avec le fichier
   enregistré). Voir `PreviewRenderer.Configure(..., mirror)` pour l'activer.
 
+## Versions
+
+Le projet est en **pré-1.0** : `0.MINOR.PATCH[-stage.N]` (SemVer 2.0), voir
+[`CHANGELOG.md`](CHANGELOG.md).
+
+- La version courante est définie **uniquement** dans `Directory.Build.props`
+  (`AppVersionMajor/Minor/Patch`, `AppVersionStage`, `AppVersionStageNumber`).
+- Le `versionCode` Android est calculé (`Majeure*10000 + Mineure*100 + Patch`) :
+  `0.3.0` → `300`, jamais à incrémenter à la main.
+- Cadence : `MINOR` pour une fonctionnalité ou un changement de comportement,
+  `PATCH` pour un correctif. `alpha` tant que des fonctions ne marchent pas encore,
+  `beta` quand tout est présent mais instable, `1.0.0` quand tout est stable.
+- Chaque version livrée : entrée dans `CHANGELOG.md` + tag git
+  `v<ApplicationDisplayVersion>` (ex. `v0.3.0-alpha.1`).
+- La version installée est journalisée au démarrage (`App` dans les logs), donc
+  un fichier de log permet toujours de savoir quel build l'a produit.
+
 ## Prérequis
 
 - .NET SDK **10.0.405** (voir `global.json`) + workload `maui` / `android`

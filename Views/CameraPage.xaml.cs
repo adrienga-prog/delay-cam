@@ -37,6 +37,7 @@ namespace Delay_Cam.Views
         {
             InitializeComponent();
             LogService.Info("CameraPage", "Page caméra initialisée");
+            LogService.Info("App", $"Delay Cam {AppInfo.Current.VersionString} (versionCode {AppInfo.Current.BuildString})");
 
             FpsPicker.SelectedIndex = 0; // 30 fps par défaut
 

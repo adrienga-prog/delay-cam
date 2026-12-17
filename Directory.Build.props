@@ -1,5 +1,43 @@
 ﻿<Project>
 
+    <!--
+        ============================================================================
+        SOURCE DE VÉRITÉ UNIQUE DE LA VERSION (voir CHANGELOG.md)
+
+        Schéma : 0.MINOR.PATCH[-stage.N]  (SemVer 2.0, pré-1.0)
+          - MINOR : nouvelle fonctionnalité ou changement de comportement
+          - PATCH : correction de bug uniquement
+          - stage : alpha (features manquantes) -> beta (instable) -> rc -> rien (1.0)
+
+        Sortir une version :
+          1. incrémenter AppVersionMinor / AppVersionPatch / AppVersionStageNumber
+          2. renseigner CHANGELOG.md
+          3. commit + tag git "v<ApplicationDisplayVersion>"
+
+        Le versionCode Android est calculé (Majeure*10000 + Mineure*100 + Patch) :
+        jamais besoin de l'incrémenter à la main.
+        ============================================================================
+    -->
+    <PropertyGroup>
+        <AppVersionMajor>0</AppVersionMajor>
+        <AppVersionMinor>3</AppVersionMinor>
+        <AppVersionPatch>0</AppVersionPatch>
+        <AppVersionStage>alpha</AppVersionStage>
+        <AppVersionStageNumber>1</AppVersionStageNumber>
+
+        <AppVersionCore>$(AppVersionMajor).$(AppVersionMinor).$(AppVersionPatch)</AppVersionCore>
+        <AppVersionSuffix Condition="'$(AppVersionStage)' != ''">-$(AppVersionStage).$(AppVersionStageNumber)</AppVersionSuffix>
+        <ApplicationDisplayVersion>$(AppVersionCore)$(AppVersionSuffix)</ApplicationDisplayVersion>
+
+        <!-- versionCode Android strictement croissant : 0.3.0 -> 300 -->
+        <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($(AppVersionMajor), 10000)), $([MSBuild]::Multiply($(AppVersionMinor), 100)))), $(AppVersionPatch)))</ApplicationVersion>
+
+        <Version>$(ApplicationDisplayVersion)</Version>
+        <InformationalVersion>$(ApplicationDisplayVersion)</InformationalVersion>
+        <AssemblyVersion>$(AppVersionCore).0</AssemblyVersion>
+        <FileVersion>$(AppVersionCore).0</FileVersion>
+    </PropertyGroup>
+
     <PropertyGroup>
         <!--
             Le projet se trouve dans un dossier synchronisé OneDrive (Files On-Demand).

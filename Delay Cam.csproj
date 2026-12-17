@@ -36,9 +36,7 @@
         <!-- App Identifier -->
         <ApplicationId>com.companyname.delaycam</ApplicationId>
 
-        <!-- Versions -->
-        <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
-        <ApplicationVersion>1</ApplicationVersion>
+        <!-- Versions (source de vérité : Directory.Build.props + CHANGELOG.md) -->
 
         <!-- Windows packaging -->
         <WindowsPackageType>None</WindowsPackageType>
