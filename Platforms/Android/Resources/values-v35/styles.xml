@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<style name="Maui.MainTheme" parent="Maui.MainTheme.Base">
+		<item name="maui_edgetoedge_optout">true</item>
+		<item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+		<item name="android:navigationBarColor">#455A64</item>
+		<item name="android:windowLightNavigationBar">false</item>
+		<item name="android:windowLightStatusBar">false</item>
+		<item name="android:enforceNavigationBarContrast">false</item>
+	</style>
+</resources>

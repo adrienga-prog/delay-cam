@@ -1,0 +1,17 @@
+﻿<Project>
+
+    <PropertyGroup>
+        <!--
+            Le projet se trouve dans un dossier synchronisé OneDrive (Files On-Demand).
+            OneDrive transforme les dossiers vides en "placeholders" cloud-only
+            (attributs ReadOnly + ReparsePoint) : les tâches de nettoyage du SDK Android
+            (RemoveDirFixed) ne peuvent alors plus les supprimer et le build échoue avec :
+            "error XARDF7024: Access to the path '...\obj\Debug\net10.0-android\...' is denied"
+
+            On sort donc les fichiers intermédiaires (obj) du dossier OneDrive.
+            bin reste dans le projet : le déploiement de l'IDE s'appuie sur ce chemin.
+        -->
+        <BaseIntermediateOutputPath>$(LOCALAPPDATA)\DelayCam\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    </PropertyGroup>
+
+</Project>

@@ -1,0 +1,71 @@
+# ============================================================
+#  .NET / .NET MAUI - Delay Cam
+# ============================================================
+
+# --- Résultats de build (jamais versionnés) ---
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Ll]og/
+[Ll]ogs/
+
+# Packages / artefacts de publication
+*.nupkg
+*.snupkg
+packages/
+!**/packages/build/
+AppPackages/
+BundleArtifacts/
+Publish/
+*.msix
+*.msixupload
+*.msixbundle
+*.appx
+*.appxbundle
+*.appxupload
+
+# --- Sorties mobile ---
+*.apk
+*.aab
+*.apks
+*.ipa
+*.app/
+*.dSYM/
+*.dSYM.zip
+*.mobileprovision
+*.p12
+*.keystore
+*.jks
+
+# --- Visual Studio / VS Code / Rider ---
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+*.DotSettings.user
+*.VC.db
+*.VC.VC.opendb
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.tmp
+*.tmp_proj
+*.log
+*.vspscc
+*.vssscc
+buildlog.htm
+~$*
+*.dbmdl
+*.dbproj.schemaview
+*.pfx
+*.publishsettings

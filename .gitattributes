@@ -1,0 +1,28 @@
+# Normalisation des fins de ligne : stockage en LF dans le dépôt
+* text=auto
+
+# Sources .NET
+*.cs      text diff=csharp
+*.xaml    text
+*.csproj  text
+*.props   text
+*.targets text
+*.slnx    text
+*.sln     text
+*.json    text
+*.xml     text
+*.md      text
+.gitignore     text
+.gitattributes text
+
+# Binaires : pas de conversion
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.ttf   binary
+*.otf   binary
+*.apk   binary
+*.aab   binary
+*.mp4   binary

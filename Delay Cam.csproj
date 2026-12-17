@@ -1,0 +1,126 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>net10.0-android</TargetFrameworks>
+        <TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('linux'))">$(TargetFrameworks);net10.0-ios;net10.0-maccatalyst</TargetFrameworks>
+
+        <!-- Cible Windows temporairement désactivée -->
+        <!-- <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks> -->
+
+        <!-- Note for MacCatalyst:
+        The default runtime is maccatalyst-x64, except in Release config,
+        in which case the default is maccatalyst-x64;maccatalyst-arm64.
+        When specifying both architectures, use the plural <RuntimeIdentifiers>
+        instead of the singular <RuntimeIdentifier>.
+        The Mac App Store will NOT accept apps with ONLY maccatalyst-arm64 indicated;
+        either BOTH runtimes must be indicated or ONLY maccatalyst-x64.
+        -->
+
+        <!-- For example:
+        <RuntimeIdentifiers>maccatalyst-x64;maccatalyst-arm64</RuntimeIdentifiers>
+        -->
+
+        <OutputType>Exe</OutputType>
+        <RootNamespace>Delay_Cam</RootNamespace>
+        <UseMaui>true</UseMaui>
+        <SingleProject>true</SingleProject>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+
+        <!-- Enable XAML source generation for faster build times -->
+        <MauiXamlInflator>SourceGen</MauiXamlInflator>
+
+        <!-- Display name -->
+        <ApplicationTitle>Delay Cam</ApplicationTitle>
+
+        <!-- App Identifier -->
+        <ApplicationId>com.companyname.delaycam</ApplicationId>
+
+        <!-- Versions -->
+        <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+        <ApplicationVersion>1</ApplicationVersion>
+
+        <!-- Windows packaging -->
+        <WindowsPackageType>None</WindowsPackageType>
+
+        <!-- Supported OS versions -->
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">15.0</SupportedOSPlatformVersion>
+
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">21.0</SupportedOSPlatformVersion>
+
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+
+        <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+
+    </PropertyGroup>
+
+    <ItemGroup>
+
+        <!-- App Icon -->
+        <MauiIcon
+            Include="Resources\AppIcon\appicon.svg"
+            ForegroundFile="Resources\AppIcon\icon.png"
+            ForegroundScale="0.65"
+            Color="#455A64" />
+
+        <!-- Splash Screen -->
+        <MauiSplashScreen
+            Include="Resources\Splash\splash.svg"
+            Color="#455A64"
+            BaseSize="128,128" />
+
+        <!-- Images -->
+        <MauiImage Include="Resources\Images\*" />
+
+        <MauiImage
+            Update="Resources\Images\dotnet_bot.png"
+            Resize="True"
+            BaseSize="300,185" />
+
+        <!-- Custom Fonts -->
+        <MauiFont Include="Resources\Fonts\OpenSans-Regular.ttf" />
+        <MauiFont Include="Resources\Fonts\OpenSans-Semibold.ttf" />
+
+        <!-- Raw Assets -->
+        <MauiAsset
+            Include="Resources\Raw\**"
+            LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+
+    </ItemGroup>
+
+    <ItemGroup>
+
+        <AndroidResource Remove="Platforms\Android\Resources\values-v35\styles.xml" />
+        <AndroidResource Remove="Platforms\Android\Resources\values\styles.xml" />
+
+    </ItemGroup>
+
+    <ItemGroup>
+
+        <PackageReference
+            Include="Microsoft.Maui.Controls"
+            Version="$(MauiVersion)" />
+
+        <PackageReference
+            Include="Microsoft.Extensions.Logging.Debug"
+            Version="10.0.0" />
+
+    </ItemGroup>
+
+    <ItemGroup>
+
+        <MauiXaml Update="Views\CameraPage.xaml">
+            <Generator>MSBuild:Compile</Generator>
+        </MauiXaml>
+
+    </ItemGroup>
+
+    <ItemGroup Condition="$(TargetFramework.Contains('-android'))">
+
+        <AndroidEnvironment Include="Platforms\Android\environment.txt" />
+
+    </ItemGroup>
+
+</Project>
