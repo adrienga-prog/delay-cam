@@ -158,6 +158,10 @@
                         Radius="8"
                         Opacity="0.9" />
             </Label.Shadow>
+            <Label.GestureRecognizers>
+                <!-- Appui sur la ligne de statut = diagnostic (logs) -->
+                <TapGestureRecognizer Tapped="OnStatusTapped" />
+            </Label.GestureRecognizers>
         </Label>
 
         <!-- Panneau de contrôle COMPACT -->

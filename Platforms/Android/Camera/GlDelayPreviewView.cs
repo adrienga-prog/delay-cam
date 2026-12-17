@@ -29,6 +29,8 @@ namespace Delay_Cam.Platforms.Android.Camera
             SetEGLContextClientVersion(2);
             _renderer = new PreviewRenderer(this);
             SetRenderer(_renderer);
+
+            AppLog.Info("GL", "Vue d'aperçu OpenGL créée");
         }
 
         internal CameraEngine? Engine
@@ -44,6 +46,11 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// <summary>Orientation du capteur (0/90/180/270) fournie par CameraEngine.</summary>
         public void SetSensorOrientation(int sensorOrientation)
         {
+            if (_sensorOrientation != sensorOrientation)
+            {
+                AppLog.Info("GL", $"Orientation capteur reçue : {sensorOrientation}°");
+            }
+
             _sensorOrientation = sensorOrientation;
             ApplyTransform();
         }

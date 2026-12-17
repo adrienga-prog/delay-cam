@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Android.Media;
 using Android.Provider;
+using Delay_Cam.Services;
 using AndroidUri = Android.Net.Uri;
 using JavaFile = Java.IO.File;
 
@@ -73,7 +74,11 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         public string? OutputPath => _outputPath;
 
-        private void Raise(string message) => StatusChanged?.Invoke(this, message);
+        private void Raise(string message)
+        {
+            AppLog.Info("Encoder", message);
+            StatusChanged?.Invoke(this, message);
+        }
 
         public bool Start()
         {
@@ -339,6 +344,8 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 if (endOfStream)
                 {
+                    AppLog.Info("Encoder",
+                        $"Fin de flux atteinte : {_encodedFrames} frames encodées, {_droppedFrames} droppées");
                     return true;
                 }
             }
@@ -361,6 +368,8 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             _muxer.Start();
             _muxerStarted = true;
+
+            AppLog.Info("Encoder", $"Piste ajoutée et muxer démarré : {format}");
         }
 
         private void ReleaseCodec()

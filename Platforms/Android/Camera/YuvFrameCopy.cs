@@ -108,6 +108,34 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
         }
 
+        /// <summary>
+        /// Description d'une frame caméra pour le diagnostic (dimensions + stride des
+        /// plans) : c'est ce qui permet d'identifier une image inexploitable.
+        /// </summary>
+        public static string Describe(AndroidImage image)
+        {
+            try
+            {
+                var planes = image.GetPlanes();
+                var builder = new System.Text.StringBuilder();
+                builder.Append($"{image.Width}x{image.Height}, ts={image.Timestamp}");
+
+                for (int i = 0; i < (planes?.Length ?? 0); i++)
+                {
+                    var plane = planes![i];
+                    builder.Append(
+                        $" | p{i}: rowStride={plane.RowStride}, pixelStride={plane.PixelStride}, " +
+                        $"remaining={plane.Buffer?.Remaining() ?? -1}");
+                }
+
+                return builder.ToString();
+            }
+            catch (Exception ex)
+            {
+                return $"<descriptif indisponible : {ex.Message}>";
+            }
+        }
+
         private static bool CopyPlane(
             AndroidImage.Plane plane,
             int sourceWidth,

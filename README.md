@@ -85,6 +85,40 @@ Le projet est en **pré-1.0** : `0.MINOR.PATCH[-stage.N]` (SemVer 2.0), voir
 - La version installée est journalisée au démarrage (`App` dans les logs), donc
   un fichier de log permet toujours de savoir quel build l'a produit.
 
+## Diagnostic (journaux)
+
+Un écran noir doit toujours laisser une trace exploitable. Trois façons de récupérer
+le journal :
+
+| Méthode | Comment |
+|---|---|
+| **Depuis l'app** | appui sur la ligne de statut → *Afficher* / *Copier* / **Partager le fichier de log** (mail, Drive, WhatsApp…) |
+| **Fichier** | `Android/data/com.companyname.delaycam/files/DelayCam/Logs/delaycam_AAAAMMJJ_HHMMSS.log` (visible en USB/MTP, ~20 dernières sessions conservées) |
+| **logcat** | `adb logcat -s DelayCam:*` (toutes les lignes sont aussi émises avec le tag `DelayCam`) |
+
+Format d'une ligne (horodatage, temps écoulé depuis le démarrage, gravité, catégorie, thread) :
+
+```
+12:31:07.412 [+   812 ms] INFO     [Camera] (DelayCamCapture) Première frame exploitable : 1280x720, ts=812345678
+12:31:09.415 [+  2815 ms] DEBUG    [Heartbeat] (thr12) capture=60 stockées=60 copieKO=0 ring=60/455 | GL ok 1080x2160 surfCréées=1 surfChangées=1 draws=120 uploads=60 sansFrame=0 delta=12ms | encodées=0 drops=0 | 1reFrame=+812ms 1erDraw=+840ms
+```
+
+Catégories : `Env` (contexte), `App`/`AppLog`, `Pipeline` (pont MAUI), `Camera`
+(ouverture, session, capacités, plages AE), `Capture` (conversion des frames),
+`GL` (contexte, shaders, surfaces, rendu), `Encoder` (H.264/MP4), `Heartbeat`
+(compteurs), `Crash` (exceptions fatales), `UI`.
+
+Lecture rapide d'un écran noir, dans l'ordre :
+
+1. `Camera … Plage AE retenue` / `Capture continue démarrée` présents ?
+2. `première frame exploitable` alors `Heartbeat` `capture=30 stockées=30` → la capture va bien,
+   le problème est au rendu.
+3. `capture=0` → `Camera` : chercher `Configuration de la session refusée`,
+   `NON supporté`, `Erreur caméra` ou une ligne `Crash`.
+4. `copieKO>0` → la ligne `Capture` associée donne les `rowStride`/`pixelStride` réels.
+5. `GL … Attibut de shader introuvable` ou `Erreur OpenGL` → problème de shader/contexte.
+6. `sansFrame>0` alors que `ring>0` → sélection de frame/délai incohérent.
+
 ## Prérequis
 
 - .NET SDK **10.0.405** (voir `global.json`) + workload `maui` / `android`

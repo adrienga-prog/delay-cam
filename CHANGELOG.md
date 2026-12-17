@@ -35,6 +35,45 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.3.1-alpha.1] - 2026-12-18
+
+Environnement de diagnostic complet + durcissement du réglage de cadence.
+
+### Ajouté
+- **`AppLog`** : journalisation asynchrone (file + thread dédié, flush 200 ms) avec
+  horodatage, temps écoulé, gravité, catégorie et **nom du thread**. Sortie triple :
+  fichier de session, `logcat` (tag `DelayCam`) et `Debug`.
+- **Capture de crash** : `AppDomain`, `TaskScheduler` et
+  `AndroidEnvironment.UnhandledExceptionRaiser` → la trace est écrite et vidée sur
+  disque avant la mort du processus.
+- **Contexte d'exécution** journalisé au démarrage (version, appareil, API, écran, runtime).
+- **Heartbeat** toutes les 2 s : compteurs et jauges du pipeline
+  (`capture / stockées / copieKO / ring / GL draws / uploads / sansFrame / delta / encodage`),
+  plus le temps d'apparition de la 1re frame et du 1er draw. Une seule ligne permet de
+  savoir si le problème est en capture, dans le buffer, en OpenGL ou à l'encodage.
+- **Instrumentation détaillée** : capacités caméra (tailles YUV supportées, plages AE
+  disponibles, orientation capteur), création de session, démarrage de la capture
+  continue, contexte OpenGL (vendor/renderer/version), programme GL et **localisations
+  d'attributs/uniformes**, taille de surface, transformations, première frame affichée,
+  écarts de délai, encodage (format de sortie, EOS, frames droppées).
+- **Diagnostic embarqué** : appui sur la ligne de statut → afficher / copier les logs,
+  partager le fichier de log, voir la version. Permet de récupérer un rapport sans câble.
+- `PipelineStats` (compteurs thread-safe partagés entre capture et rendu).
+- `YuvFrameCopy.Describe(image)` : dimensions + `rowStride`/`pixelStride` par plan,
+  utilisé pour diagnostiquer une image inexploitable.
+
+### Modifié
+- **Plage de FPS AE** : elle est désormais choisie parmi les plages réellement
+  exposées par le capteur. Si aucune ne contient la cadence demandée, le réglage est
+  **ignoré** (au lieu de forcer une plage inexistante, ce qui pouvait figer le flux).
+- La ligne de statut de l'UI n'est plus rafraîchie toutes les 2 s par les statistiques
+  (elles vont dans le journal).
+- `LogService` devient une façade sur `AppLog` (même API pour les appelants).
+
+### Corrigé
+- Les erreurs OpenGL et l'absence de frames sont maintenant remontées à l'utilisateur
+  (ligne de statut + journal) au lieu d'un écran noir silencieux.
+
 ## [0.3.0-alpha.1] - 2026-12-18
 
 Réécriture profonde du pipeline image. L'interface graphique et la structure MAUI

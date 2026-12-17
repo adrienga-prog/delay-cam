@@ -1,6 +1,7 @@
 using Android.Hardware.Camera2;
 using Android.Media;
 using Delay_Cam.Services;
+using AndroidBuild = Android.OS.Build;
 using AndroidImage = Android.Media.Image;
 using AndroidSurface = Android.Views.Surface;
 
@@ -38,12 +39,20 @@ namespace Delay_Cam.Platforms.Android.Camera
         private bool _previewStarted;
         private long _framesReceived;
         private long _lastRateCheckNs;
+        private int _copyFailureLogs;
+        private (int Lower, int Upper)? _aeFpsRange;
+        private System.Threading.Timer? _heartbeatTimer;
+        private CameraCharacteristics? _characteristics;
 
         public CameraEngine(global::Android.Content.Context context)
         {
             _context = context;
             _ring = new DelayFrameRing(DelayCamSettings.RingCapacity, DelayCamSettings.PreviewFrameBytes);
+            Stats = new PipelineStats(DelayCamSettings.RingCapacity);
         }
+
+        /// <summary>Compteurs partagés avec le rendu OpenGL (heartbeat de diagnostic).</summary>
+        public PipelineStats Stats { get; }
 
         public event EventHandler<string>? StatusChanged;
         public event EventHandler? PreviewReady;
@@ -90,6 +99,13 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         private void Raise(string message) => StatusChanged?.Invoke(this, message);
 
+        /// <summary>Permet aux composants (rendu GL) de remonter une erreur dans l'UI et le journal.</summary>
+        public void ReportStatus(string message)
+        {
+            AppLog.Warn("Camera", message);
+            Raise(message);
+        }
+
         public void Start()
         {
             if (_running) return;
@@ -114,6 +130,12 @@ namespace Delay_Cam.Platforms.Android.Camera
                     return;
                 }
 
+                if (_characteristics != null)
+                {
+                    LogCapabilities(_characteristics);
+                    ResolveFpsRange(_characteristics);
+                }
+
                 _imageReader = ImageReader.NewInstance(
                     DelayCamSettings.CaptureWidth,
                     DelayCamSettings.CaptureHeight,
@@ -122,9 +144,17 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _imageReader.SetOnImageAvailableListener(new FrameListener(this), _cameraHandler);
                 _surface = _imageReader.Surface;
 
+                AppLog.Info("Camera",
+                    $"ImageReader {DelayCamSettings.CaptureWidth}x{DelayCamSettings.CaptureHeight} YUV_420_888 " +
+                    $"(maxImages=4), surface={(_surface != null ? "OK" : "NULL")}");
+
                 _lastStoredNs = 0;
                 _previewStarted = false;
+                _copyFailureLogs = 0;
                 _ring.Clear();
+                Stats.SetRingCount(0);
+
+                StartHeartbeat();
 
                 _running = true;
                 _cameraManager.OpenCamera(cameraId, new DeviceCallback(this), _cameraHandler);
@@ -133,15 +163,145 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
             catch (Exception ex)
             {
+                AppLog.Error("Camera", "Exception au démarrage de la caméra", ex);
                 Raise($"Erreur démarrage caméra : {ex.Message}");
                 Stop();
             }
         }
 
+        private void StartHeartbeat()
+        {
+            _heartbeatTimer?.Dispose();
+            _heartbeatTimer = new System.Threading.Timer(
+                _ => AppLog.Debug("Heartbeat", Stats.SnapshotAndDescribe()),
+                null,
+                dueTime: 3000,
+                period: 2000);
+        }
+
+        private void StopHeartbeat()
+        {
+            _heartbeatTimer?.Dispose();
+            _heartbeatTimer = null;
+        }
+
+        /// <summary>
+        /// Journalise ce que le matériel accepte réellement : sans ces informations,
+        /// un écran noir est indiagnosticable (taille d'image, plage de FPS, orientation).
+        /// </summary>
+        private void LogCapabilities(CameraCharacteristics characteristics)
+        {
+            try
+            {
+                AppLog.Info("Camera",
+                    $"Matériel : {AndroidBuild.Manufacturer} {AndroidBuild.Model}, " +
+                    $"Android API {AndroidBuild.VERSION.SdkInt}");
+
+                var map = characteristics.Get(CameraCharacteristics.ScalerStreamConfigurationMap)
+                    as global::Android.Hardware.Camera2.Params.StreamConfigurationMap;
+
+                var yuvSizes = map?.GetOutputSizes((int)global::Android.Graphics.ImageFormatType.Yuv420888);
+                if (yuvSizes == null)
+                {
+                    AppLog.Warn("Camera", "Tailles de sortie YUV indisponibles");
+                    return;
+                }
+
+                string list = string.Join(", ", yuvSizes.Take(12).Select(size => $"{size.Width}x{size.Height}"));
+                bool supported = yuvSizes.Any(size =>
+                    size.Width == DelayCamSettings.CaptureWidth &&
+                    size.Height == DelayCamSettings.CaptureHeight);
+
+                AppLog.Info("Camera", $"Tailles YUV_420_888 : {list}{(yuvSizes.Length > 12 ? " …" : string.Empty)}");
+                AppLog.Write(
+                    supported ? LogLevel.Info : LogLevel.Error,
+                    "Camera",
+                    supported
+                        ? $"{DelayCamSettings.CaptureWidth}x{DelayCamSettings.CaptureHeight} supporté pour YUV_420_888"
+                        : $"{DelayCamSettings.CaptureWidth}x{DelayCamSettings.CaptureHeight} NON supporté : " +
+                          "la session risque d'échouer (écran noir)");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Camera", $"Lecture des capacités impossible : {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Choisit une plage AE réellement supportée. Forcer une plage absente
+        /// (ex. [30,30] ou [240,240]) peut faire échouer la session ou figer le flux.
+        /// </summary>
+        private void ResolveFpsRange(CameraCharacteristics characteristics)
+        {
+            _aeFpsRange = null;
+
+            try
+            {
+                var raw = characteristics.Get(CameraCharacteristics.ControlAeAvailableTargetFpsRanges);
+                if (raw == null || raw.Handle == IntPtr.Zero)
+                {
+                    AppLog.Warn("Camera", "Plages AE non exposées : réglage FPS ignoré (cadence matérielle par défaut)");
+                    return;
+                }
+
+                var items = global::Android.Runtime.JNIEnv.GetArray<global::Android.Util.Range>(raw.Handle);
+                if (items == null || items.Length == 0)
+                {
+                    AppLog.Warn("Camera", "Plages AE illisibles : réglage FPS ignoré");
+                    return;
+                }
+
+                var ranges = new List<(int Lower, int Upper)>();
+                foreach (var item in items)
+                {
+                    if (item is not global::Android.Util.Range range) continue;
+
+                    int lower = (range.Lower as Java.Lang.Integer)?.IntValue() ?? 0;
+                    int upper = (range.Upper as Java.Lang.Integer)?.IntValue() ?? 0;
+                    if (upper > 0)
+                    {
+                        ranges.Add((lower, upper));
+                    }
+                }
+
+                AppLog.Info("Camera",
+                    "Plages AE disponibles : " +
+                    string.Join(", ", ranges.Select(range => $"[{range.Lower}-{range.Upper}]")));
+
+                var match = ranges
+                    .Where(range => range.Lower <= _requestedFps && range.Upper >= _requestedFps)
+                    .OrderBy(range => range.Upper - range.Lower)
+                    .FirstOrDefault();
+
+                if (match.Upper > 0)
+                {
+                    _aeFpsRange = match;
+                    AppLog.Info("Camera",
+                        $"Plage AE retenue : [{match.Lower}-{match.Upper}] (demande {_requestedFps} fps)");
+                }
+                else
+                {
+                    AppLog.Warn("Camera",
+                        $"Aucune plage AE ne contient {_requestedFps} fps : réglage ignoré " +
+                        "(le flux utilisera la cadence par défaut du matériel)");
+                }
+            }
+            catch (Exception ex)
+            {
+                _aeFpsRange = null;
+                AppLog.Warn("Camera", $"Analyse des plages AE impossible : {ex.Message}");
+            }
+        }
+
         public void Stop()
         {
+            if (_stopping) return;
+
+            AppLog.Info("Camera", "Arrêt de la caméra demandé");
             _running = false;
             _stopping = true;
+
+            StopHeartbeat();
 
             try { _session?.StopRepeating(); } catch { }
             try { _session?.Close(); } catch { }
@@ -172,6 +332,9 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             _ring.Clear();
             _stopping = false;
+
+            Stats.SetRingCount(0);
+            AppLog.Info("Camera", "Caméra libérée (session, device et ImageReader fermés)");
         }
 
         private bool SelectCamera(out string cameraId, out CameraCharacteristics characteristics)
@@ -212,6 +375,12 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             var orientation = characteristics.Get(CameraCharacteristics.SensorOrientation) as Java.Lang.Integer;
             SensorOrientation = orientation?.IntValue() ?? 90;
+            _characteristics = characteristics;
+
+            AppLog.Info("Camera",
+                $"Caméra retenue : id={cameraId}, " +
+                $"face={(IsFrontFacing ? "frontale" : "arrière")}, " +
+                $"orientation capteur={SensorOrientation}°");
 
             return true;
         }
@@ -220,23 +389,26 @@ namespace Delay_Cam.Platforms.Android.Camera
         {
             if (!_running || _stopping)
             {
+                AppLog.Warn("Camera", "Caméra ouverte alors qu'elle n'est plus attendue : fermeture");
                 try { device.Close(); } catch { }
                 return;
             }
 
+            AppLog.Info("Camera", "Caméra ouverte → création de la session de capture");
             _device = device;
             CreateSession();
         }
 
         private void OnCameraReleased()
         {
+            AppLog.Info("Camera", "Caméra fermée (callback OnClosed/OnDisconnected)");
             _device = null;
             _session = null;
         }
 
         private void OnCameraError(CameraError error)
         {
-            Raise(error switch
+            string message = error switch
             {
                 CameraError.CameraInUse => "Caméra déjà utilisée par une autre application",
                 CameraError.MaxCamerasInUse => "Trop de caméras ouvertes",
@@ -244,7 +416,10 @@ namespace Delay_Cam.Platforms.Android.Camera
                 CameraError.CameraDevice => "Erreur matérielle caméra",
                 CameraError.CameraService => "Service caméra en échec",
                 _ => $"Erreur caméra : {error}"
-            });
+            };
+
+            AppLog.Error("Camera", message);
+            Raise(message);
 
             _running = false;
         }
@@ -289,17 +464,22 @@ namespace Delay_Cam.Platforms.Android.Camera
         {
             if (!_running || _stopping)
             {
+                AppLog.Warn("Camera", "Session configurée alors que la caméra est arrêtée : fermeture");
                 try { session.Close(); } catch { }
                 return;
             }
 
+            AppLog.Info("Camera", "Session de capture configurée");
             _session = session;
             StartRepeating();
         }
 
         private void OnSessionConfigureFailed()
         {
-            Raise("Configuration de la session caméra refusée");
+            AppLog.Error("Camera",
+                "Configuration de la session refusée (combinaison de sorties non supportée ?) " +
+                "→ aucun flux ne sera délivré (écran noir)");
+            Raise("Configuration session caméra refusée");
             _running = false;
         }
 
@@ -313,19 +493,32 @@ namespace Delay_Cam.Platforms.Android.Camera
             try
             {
                 var request = device.CreateCaptureRequest(CameraTemplate.Preview);
-                if (request == null) return;
+                if (request == null)
+                {
+                    AppLog.Error("Camera", "CreateCaptureRequest(PREVIEW) a renvoyé null");
+                    return;
+                }
 
                 request.AddTarget(surface);
-                request.Set(
-                    CaptureRequest.ControlAeTargetFpsRange!,
-                    new global::Android.Util.Range(
-                        Java.Lang.Integer.ValueOf(_requestedFps),
-                        Java.Lang.Integer.ValueOf(_requestedFps)));
+
+                if (_aeFpsRange is { } range)
+                {
+                    request.Set(
+                        CaptureRequest.ControlAeTargetFpsRange!,
+                        new global::Android.Util.Range(
+                            Java.Lang.Integer.ValueOf(range.Lower),
+                            Java.Lang.Integer.ValueOf(range.Upper)));
+                }
 
                 session.SetRepeatingRequest(request.Build()!, null, _cameraHandler);
+
+                AppLog.Info("Camera",
+                    "Capture continue démarrée" +
+                    (_aeFpsRange is { } applied ? $" (AE [{applied.Lower}-{applied.Upper}])" : " (AE par défaut)"));
             }
             catch (Exception ex)
             {
+                AppLog.Error("Camera", "Échec de la capture continue", ex);
                 Raise($"Erreur capture continue : {ex.Message}");
             }
         }
@@ -346,7 +539,9 @@ namespace Delay_Cam.Platforms.Android.Camera
             _lastRateCheckNs = timestampNs;
             _framesReceived = 0;
 
-            Raise($"Capture réelle {fps:F0} fps · buffer {_ring.Count} frames");
+            // Journalisé uniquement : le heartbeat porte déjà les compteurs détaillés,
+            // et la ligne de statut de l'UI ne doit pas clignoter toutes les 2 s.
+            AppLog.Debug("Camera", $"capture réelle={fps:F1} fps, buffer={_ring.Count} frames");
         }
 
         /// <summary>Appelé sur le thread caméra pour chaque frame disponible.</summary>
@@ -376,6 +571,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                 }
 
                 _framesReceived++;
+                Stats.Captured();
                 TrackCaptureRate(timestampNs);
 
                 // 1) Buffer de délai (aperçu 640×360, cadencé à PreviewStoreFps)
@@ -391,11 +587,26 @@ namespace Delay_Cam.Platforms.Android.Camera
                     {
                         _ring.Publish(_previewScratch, timestampNs);
                         _lastStoredNs = timestampNs;
+                        Stats.Stored();
+                        Stats.SetRingCount(_ring.Count);
 
                         if (!_previewStarted)
                         {
                             _previewStarted = true;
+                            AppLog.Info("Camera",
+                                $"Première frame exploitable : {YuvFrameCopy.Describe(image)} " +
+                                $"→ buffer {DelayCamSettings.PreviewWidth}x{DelayCamSettings.PreviewHeight}");
                             PreviewReady?.Invoke(this, EventArgs.Empty);
+                        }
+                    }
+                    else
+                    {
+                        Stats.CopyFailed();
+                        if (_copyFailureLogs++ < 5)
+                        {
+                            AppLog.Error("Capture",
+                                "Réduction YUV impossible (aucune frame dans le buffer → écran noir). Détail : " +
+                                YuvFrameCopy.Describe(image));
                         }
                     }
                 }
@@ -409,15 +620,18 @@ namespace Delay_Cam.Platforms.Android.Camera
                         if (YuvFrameCopy.CopyToI420(image, buffer, _rowScratch))
                         {
                             encoder.Submit(buffer, timestampNs);
+                            Stats.Encoded();
                         }
                         else
                         {
                             encoder.ReturnBuffer(buffer);
+                            Stats.EncodeDropped();
                         }
                     }
                     else
                     {
                         encoder.ReportDrop();
+                        Stats.EncodeDropped();
                     }
                 }
             }

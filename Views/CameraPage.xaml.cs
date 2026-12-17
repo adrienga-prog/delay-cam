@@ -153,6 +153,67 @@ namespace Delay_Cam.Views
             _previewReadyTcs?.TrySetResult(true);
         }
 
+        /// <summary>
+        /// Appui sur la ligne de statut : accès au diagnostic (journal, partage, version).
+        /// Indispensable pour récupérer un rapport d'erreur sans câble USB.
+        /// </summary>
+        private async void OnStatusTapped(object? sender, TappedEventArgs e)
+        {
+            const string showAction = "Afficher les dernières lignes";
+            const string copyAction = "Copier les logs";
+            const string shareAction = "Partager le fichier de log";
+            const string infoAction = "Infos version";
+
+            string choice = await DisplayActionSheetAsync(
+                "Diagnostic", "Annuler", null, showAction, copyAction, shareAction, infoAction);
+
+            try
+            {
+                switch (choice)
+                {
+                    case showAction:
+                        string recent = AppLog.GetRecentText(30);
+                        await DisplayAlertAsync("Logs récents", recent, "OK");
+                        break;
+
+                    case copyAction:
+                        await Clipboard.Default.SetTextAsync(AppLog.GetRecentText(400));
+                        UpdateStatus("Logs copiés dans le presse-papiers", autoClear: true);
+                        break;
+
+                    case shareAction:
+                        AppLog.Flush();
+                        string? file = AppLog.SessionFile;
+                        if (file != null && File.Exists(file))
+                        {
+                            await Share.Default.RequestAsync(new ShareFileRequest
+                            {
+                                Title = "Journal Delay Cam",
+                                File = new ShareFile(file)
+                            });
+                        }
+                        else
+                        {
+                            await DisplayAlertAsync("Logs", $"Fichier introuvable : {AppLog.SessionFile ?? "(aucun)"}", "OK");
+                        }
+                        break;
+
+                    case infoAction:
+                        await DisplayAlertAsync(
+                            "Delay Cam",
+                            $"Version {AppInfo.Current.VersionString} (build {AppInfo.Current.BuildString})\n" +
+                            $"Délai max : {CameraView.MaxDelaySeconds} s\n\n" +
+                            $"Journal :\n{AppLog.SessionFile}",
+                            "OK");
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("UI", "Action diagnostic impossible", ex);
+            }
+        }
+
         private void OnFpsChanged(object? sender, EventArgs e)
         {
             if (FpsPicker.SelectedIndex < 0) return;

@@ -70,6 +70,10 @@ namespace Delay_Cam.Platforms.Android.Camera
         private bool _mirror;
         private volatile bool _geometryDirty = true;
         private long _lastTimestamp = -1;
+        private long _emptySinceMs;
+        private bool _emptyReported;
+        private bool _firstFrameLogged;
+        private bool _engineMissingLogged;
 
         public CameraEngine? Engine { get; set; }
 
@@ -77,14 +81,43 @@ namespace Delay_Cam.Platforms.Android.Camera
         {
             try
             {
+                string vendor = GLES20.GlGetString(GLES20.GlVendor) ?? "?";
+                string renderer = GLES20.GlGetString(GLES20.GlRenderer) ?? "?";
+                string version = GLES20.GlGetString(GLES20.GlVersion) ?? "?";
+
+                AppLog.Info("GL", $"Contexte ES créé : {vendor} / {renderer} / {version}");
+
                 BuildProgram();
                 BuildTextures();
                 BuildBuffers();
+
                 _lastTimestamp = -1;
+                _emptySinceMs = 0;
+                _emptyReported = false;
+                _firstFrameLogged = false;
+
+                int error = GLES20.GlGetError();
+                if (error != GLES20.GlNoError)
+                {
+                    AppLog.Error("GL", $"Erreur OpenGL après initialisation : 0x{error:X}");
+                }
+
+                AppLog.Info("GL",
+                    $"Programme={_program}, aPosition={_aPosition}, aTexCoord={_aTexCoord}, " +
+                    $"textures Y/U/V={_texY}/{_texU}/{_texV}");
+
+                if (_aPosition < 0 || _aTexCoord < 0)
+                {
+                    AppLog.Error("GL",
+                        "Attribut de shader introuvable (localisation -1) : rien ne sera dessiné");
+                }
+
+                Engine?.Stats.GlSurfaceCreated();
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"PreviewRenderer: {ex.Message}");
+                AppLog.Critical("GL", "Initialisation OpenGL impossible (écran noir)", ex);
+                Engine?.ReportStatus($"Erreur OpenGL : {ex.Message}");
                 _program = 0;
             }
         }
@@ -94,11 +127,24 @@ namespace Delay_Cam.Platforms.Android.Camera
             _viewWidth = width;
             _viewHeight = height;
             GLES20.GlViewport(0, 0, width, height);
+
+            AppLog.Info("GL", $"Surface dimensionnée : {width}x{height}");
+            Engine?.Stats.GlSurfaceChanged();
+            Engine?.Stats.SetViewSize(width, height);
+
             _owner.OnGlSurfaceChanged(width, height);
         }
 
         public void Configure(int width, int height, int rotation, bool mirror)
         {
+            if (width == _viewWidth && height == _viewHeight && rotation == _rotation && mirror == _mirror)
+            {
+                return;
+            }
+
+            AppLog.Info("GL",
+                $"Transformation : {width}x{height}, rotation={rotation}°, miroir={mirror}");
+
             _viewWidth = width;
             _viewHeight = height;
             _rotation = ((rotation % 360) + 360) % 360;
@@ -120,24 +166,90 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
 
             var engine = Engine;
-            if (engine == null) return;
+            if (engine == null)
+            {
+                if (!_engineMissingLogged)
+                {
+                    _engineMissingLogged = true;
+                    AppLog.Error("GL",
+                        "Le rendu tourne mais aucun moteur caméra n'est attaché (écran noir)");
+                }
 
+                return;
+            }
+
+            _engineMissingLogged = false;
+
+            var stats = engine.Stats;
             long now = global::Android.OS.SystemClock.ElapsedRealtimeNanos();
-            long target = now - engine.DelayNs;
+            long delay = engine.DelayNs;
+            long target = now - delay;
 
             long timestamp = engine.Ring.GetFrameTimestampAt(target);
-            if (timestamp == 0) return;
+            if (timestamp == 0)
+            {
+                stats.GlNoFrame();
+                ReportEmptyBuffer(engine);
+                return;
+            }
+
+            _emptySinceMs = 0;
+            _emptyReported = false;
+
+            if (!_firstFrameLogged)
+            {
+                _firstFrameLogged = true;
+                AppLog.Info("GL",
+                    $"Première frame affichée (délai={delay / 1_000_000} ms, " +
+                    $"écart={EcartMs(now, timestamp, delay)} ms)");
+            }
 
             if (timestamp != _lastTimestamp)
             {
                 _frameBuffer ??= new byte[DelayCamSettings.PreviewFrameBytes];
-                if (!engine.Ring.TryCopyFrame(timestamp, _frameBuffer)) return;
+
+                if (!engine.Ring.TryCopyFrame(timestamp, _frameBuffer))
+                {
+                    AppLog.Warn("GL", $"Frame {timestamp} évincée du buffer entre sélection et copie");
+                    _lastTimestamp = -1;
+                    return;
+                }
 
                 _lastTimestamp = timestamp;
                 UploadPlanes(_frameBuffer);
+
+                stats.GlUploaded();
+                stats.SetFrameDelta(EcartMs(now, timestamp, delay));
             }
 
             Draw();
+            stats.GlDrew();
+        }
+
+        private static long EcartMs(long nowNs, long frameNs, long delayNs) =>
+            Math.Max(0, Math.Abs(nowNs - frameNs) - delayNs) / 1_000_000;
+
+        /// <summary>
+        /// Le rendu tourne mais rien à afficher : c'est le symptôme « écran noir ».
+        /// On le signale une fois, dans le journal et dans la ligne de statut.
+        /// </summary>
+        private void ReportEmptyBuffer(CameraEngine engine)
+        {
+            long now = global::Android.OS.SystemClock.ElapsedRealtime();
+
+            if (_emptySinceMs == 0)
+            {
+                _emptySinceMs = now;
+                return;
+            }
+
+            if (_emptyReported || now - _emptySinceMs < 3000) return;
+
+            _emptyReported = true;
+            AppLog.Error("GL",
+                "Le rendu tourne mais le buffer de délai est vide : aucune frame n'arrive " +
+                "de la capture (ou toutes les conversions échouent)");
+            engine.ReportStatus("Aucune image reçue de la caméra");
         }
 
         private void UploadPlanes(byte[] frame)

@@ -109,6 +109,8 @@ namespace Delay_Cam.Controls
         {
             if (_engine != null) return;
 
+            AppLog.Info("Pipeline", "Création du moteur caméra (handler MAUI)");
+
             _engine = new CameraEngine(Context);
             _engine.StatusChanged += OnEngineStatusChanged;
             _engine.PreviewReady += OnEnginePreviewReady;
@@ -137,11 +139,18 @@ namespace Delay_Cam.Controls
         public void StartPreview()
         {
             var platformView = PlatformView;
-            if (platformView == null) return;
+            if (platformView == null)
+            {
+                AppLog.Error("Pipeline", "StartPreview sans vue de plateforme (aperçu impossible)");
+                return;
+            }
 
             EnsureEngine(platformView);
 
             if (_engine == null) return;
+
+            AppLog.Info("Pipeline",
+                $"StartPreview : délai={VirtualView?.DelaySeconds}s, fps={VirtualView?.CaptureFps}");
 
             ApplyProperties();
             _engine.Start();
