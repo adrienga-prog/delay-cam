@@ -1,130 +1,212 @@
+using Delay_Cam.Services;
 using Microsoft.Maui.Handlers;
 
 #if ANDROID
-using Delay_Cam.Platforms.Android;
+using Delay_Cam.Platforms.Android.Camera;
 #endif
 
 namespace Delay_Cam.Controls
 {
+    /// <summary>
+    /// Contrôle d'aperçu caméra avec délai.
+    ///
+    /// Côté Android, il délègue tout le pipeline (capture Camera2, buffer circulaire,
+    /// rendu OpenGL) au handler : aucun traitement d'image ne transite par le thread UI.
+    /// </summary>
     public class DelayedCameraView : View
     {
-        public static readonly BindableProperty DelaySecondsProperty =
-            BindableProperty.Create(nameof(DelaySeconds), typeof(int), typeof(DelayedCameraView), 5);
+        public static readonly BindableProperty DelaySecondsProperty = BindableProperty.Create(
+            nameof(DelaySeconds),
+            typeof(int),
+            typeof(DelayedCameraView),
+            5);
 
+        public static readonly BindableProperty CaptureFpsProperty = BindableProperty.Create(
+            nameof(CaptureFps),
+            typeof(int),
+            typeof(DelayedCameraView),
+            30);
+
+        /// <summary>Délai d'affichage, en secondes.</summary>
         public int DelaySeconds
         {
             get => (int)GetValue(DelaySecondsProperty);
             set => SetValue(DelaySecondsProperty, value);
         }
 
+        /// <summary>Cadence de capture demandée (30, 60, 120, 240…).</summary>
+        public int CaptureFps
+        {
+            get => (int)GetValue(CaptureFpsProperty);
+            set => SetValue(CaptureFpsProperty, value);
+        }
+
+        /// <summary>Délai maximal atteignable compte tenu du budget mémoire du buffer.</summary>
+        public int MaxDelaySeconds => DelayCamSettings.MaxDelaySeconds;
+
+        public bool IsRunning => AndroidHandler?.IsEngineRunning ?? false;
+
+        public bool IsRecording => AndroidHandler?.IsEngineRecording ?? false;
+
         public event EventHandler<string>? StatusChanged;
 
-        internal void NotifyStatusChanged(string status)
-        {
-            StatusChanged?.Invoke(this, status);
-        }
+        public event EventHandler? PreviewReady;
 
-        public void EnqueueFrame(byte[] jpegData)
-        {
-#if ANDROID
-            if (Handler?.PlatformView is DelayedCameraSurfaceView surfaceView)
-            {
-                surfaceView.EnqueueFrame(jpegData);
-            }
-#endif
-        }
+        internal void NotifyStatusChanged(string status) => StatusChanged?.Invoke(this, status);
 
-        public void SetTargetFps(int fps)
-        {
+        internal void NotifyPreviewReady() => PreviewReady?.Invoke(this, EventArgs.Empty);
+
 #if ANDROID
-            if (Handler?.PlatformView is DelayedCameraSurfaceView surfaceView)
-            {
-                surfaceView.SetTargetFps(fps);
-            }
+        private DelayedCameraViewHandler? AndroidHandler => Handler as DelayedCameraViewHandler;
+#else
+        private object? AndroidHandler => null;
 #endif
-        }
+
+        /// <summary>Ouvre la caméra et démarre l'aperçu (permission déjà accordée).</summary>
+        public void Start() => AndroidHandler?.StartPreview();
+
+        /// <summary>Libère la caméra et le thread de capture.</summary>
+        public void Stop() => AndroidHandler?.StopPreview();
+
+        /// <summary>Démarre l'enregistrement MP4.</summary>
+        public bool StartRecording() => AndroidHandler?.StartRecording() ?? false;
+
+        /// <summary>Arrête l'enregistrement et retourne le chemin du fichier (null en cas d'échec).</summary>
+        public Task<string?> StopRecordingAsync() =>
+            AndroidHandler?.StopRecordingAsync() ?? Task.FromResult<string?>(null);
     }
 
 #if ANDROID
-    public class DelayedCameraViewHandler : ViewHandler<DelayedCameraView, DelayedCameraSurfaceView>
+    public class DelayedCameraViewHandler : ViewHandler<DelayedCameraView, GlDelayPreviewView>
     {
         public static readonly IPropertyMapper<DelayedCameraView, DelayedCameraViewHandler> Mapper =
             new PropertyMapper<DelayedCameraView, DelayedCameraViewHandler>(ViewHandler.ViewMapper)
             {
-                [nameof(DelayedCameraView.DelaySeconds)] = MapDelaySeconds
+                [nameof(DelayedCameraView.DelaySeconds)] = MapDelaySeconds,
+                [nameof(DelayedCameraView.CaptureFps)] = MapCaptureFps
             };
+
+        private CameraEngine? _engine;
 
         public DelayedCameraViewHandler() : base(Mapper)
         {
         }
 
-        protected override DelayedCameraSurfaceView CreatePlatformView()
+        public bool IsEngineRunning => _engine?.IsRunning == true;
+
+        public bool IsEngineRecording => _engine?.IsRecording == true;
+
+        protected override GlDelayPreviewView CreatePlatformView() => new(Context);
+
+        protected override void ConnectHandler(GlDelayPreviewView platformView)
         {
-            var surfaceView = new DelayedCameraSurfaceView(Context);
-            surfaceView.StatusChanged += OnStatusChanged;
-            return surfaceView;
+            base.ConnectHandler(platformView);
+
+            EnsureEngine(platformView);
         }
 
-        private void OnStatusChanged(object? sender, string status)
+        private void EnsureEngine(GlDelayPreviewView platformView)
         {
-            VirtualView?.NotifyStatusChanged(status);
+            if (_engine != null) return;
+
+            _engine = new CameraEngine(Context);
+            _engine.StatusChanged += OnEngineStatusChanged;
+            _engine.PreviewReady += OnEnginePreviewReady;
+
+            ApplyProperties();
+
+            platformView.Engine = _engine;
+            platformView.SetSensorOrientation(_engine.SensorOrientation);
         }
 
-        protected override void DisconnectHandler(DelayedCameraSurfaceView platformView)
+        protected override void DisconnectHandler(GlDelayPreviewView platformView)
         {
-            platformView.StatusChanged -= OnStatusChanged;
+            platformView.Engine = null;
+
+            if (_engine != null)
+            {
+                _engine.StatusChanged -= OnEngineStatusChanged;
+                _engine.PreviewReady -= OnEnginePreviewReady;
+                _engine.Dispose();
+                _engine = null;
+            }
+
             base.DisconnectHandler(platformView);
+        }
+
+        public void StartPreview()
+        {
+            var platformView = PlatformView;
+            if (platformView == null) return;
+
+            EnsureEngine(platformView);
+
+            if (_engine == null) return;
+
+            ApplyProperties();
+            _engine.Start();
+
+            platformView.SetSensorOrientation(_engine.SensorOrientation);
+        }
+
+        public void StopPreview() => _engine?.Stop();
+
+        public bool StartRecording() => _engine?.StartRecording() ?? false;
+
+        public Task<string?> StopRecordingAsync() =>
+            _engine?.StopRecordingAsync() ?? Task.FromResult<string?>(null);
+
+        private void ApplyProperties()
+        {
+            if (_engine == null || VirtualView == null) return;
+
+            _engine.SetDelaySeconds(VirtualView.DelaySeconds);
+            _engine.SetCaptureFps(VirtualView.CaptureFps);
+        }
+
+        private void OnEngineStatusChanged(object? sender, string message)
+        {
+            MainThread.BeginInvokeOnMainThread(() => VirtualView?.NotifyStatusChanged(message));
+        }
+
+        private void OnEnginePreviewReady(object? sender, EventArgs e)
+        {
+            MainThread.BeginInvokeOnMainThread(() => VirtualView?.NotifyPreviewReady());
         }
 
         private static void MapDelaySeconds(DelayedCameraViewHandler handler, DelayedCameraView view)
         {
-            handler.PlatformView?.SetDelay(view.DelaySeconds);
+            handler._engine?.SetDelaySeconds(view.DelaySeconds);
+        }
+
+        private static void MapCaptureFps(DelayedCameraViewHandler handler, DelayedCameraView view)
+        {
+            handler._engine?.SetCaptureFps(view.CaptureFps);
         }
     }
 #elif IOS || MACCATALYST
     public class DelayedCameraViewHandler : ViewHandler<DelayedCameraView, UIKit.UIView>
     {
-        public static readonly IPropertyMapper<DelayedCameraView, DelayedCameraViewHandler> Mapper = 
+        public static readonly IPropertyMapper<DelayedCameraView, DelayedCameraViewHandler> Mapper =
             new PropertyMapper<DelayedCameraView, DelayedCameraViewHandler>(ViewHandler.ViewMapper);
 
         public DelayedCameraViewHandler() : base(Mapper)
         {
         }
 
-        protected override UIKit.UIView CreatePlatformView()
-        {
-            return new UIKit.UIView();
-        }
-    }
-#elif WINDOWS
-    public class DelayedCameraViewHandler : ViewHandler<DelayedCameraView, Microsoft.UI.Xaml.FrameworkElement>
-    {
-        public static readonly IPropertyMapper<DelayedCameraView, DelayedCameraViewHandler> Mapper = 
-            new PropertyMapper<DelayedCameraView, DelayedCameraViewHandler>(ViewHandler.ViewMapper);
-
-        public DelayedCameraViewHandler() : base(Mapper)
-        {
-        }
-
-        protected override Microsoft.UI.Xaml.FrameworkElement CreatePlatformView()
-        {
-            return new Microsoft.UI.Xaml.Controls.Border();
-        }
+        protected override UIKit.UIView CreatePlatformView() => new();
     }
 #else
     public class DelayedCameraViewHandler : ViewHandler<DelayedCameraView, object>
     {
-        public static readonly IPropertyMapper<DelayedCameraView, DelayedCameraViewHandler> Mapper = 
+        public static readonly IPropertyMapper<DelayedCameraView, DelayedCameraViewHandler> Mapper =
             new PropertyMapper<DelayedCameraView, DelayedCameraViewHandler>(ViewHandler.ViewMapper);
 
         public DelayedCameraViewHandler() : base(Mapper)
         {
         }
 
-        protected override object CreatePlatformView()
-        {
-            return new object();
-        }
+        protected override object CreatePlatformView() => new();
     }
 #endif
 }

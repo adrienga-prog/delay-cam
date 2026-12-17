@@ -1,0 +1,187 @@
+using AndroidImage = Android.Media.Image;
+
+namespace Delay_Cam.Platforms.Android.Camera
+{
+    /// <summary>
+    /// Conversions de frames caméra (YUV_420_888) vers des plans I420 « packés »
+    /// (Y puis U puis V, sans padding de ligne).
+    ///
+    /// Toutes les copies tiennent compte de <c>RowStride</c> et <c>PixelStride</c>
+    /// des plans source : c'est indispensable, un plan caméra contient souvent des
+    /// octets de remplissage en fin de ligne (image sinon « inclinée »).
+    /// </summary>
+    internal static class YuvFrameCopy
+    {
+        public static int I420Size(int width, int height) => width * height * 3 / 2;
+
+        /// <summary>
+        /// Réduit l'image source vers un buffer I420 packé de
+        /// <paramref name="dstWidth"/>×<paramref name="dstHeight"/>.
+        /// <paramref name="rowScratch"/> doit faire au moins
+        /// (largeurSource-1)*pixelStride+1 octets.
+        /// </summary>
+        public static bool DownscaleToI420(
+            AndroidImage source,
+            int dstWidth,
+            int dstHeight,
+            byte[] destination,
+            byte[] rowScratch)
+        {
+            try
+            {
+                var planes = source.GetPlanes();
+                if (planes == null || planes.Length < 3) return false;
+
+                int factorX = source.Width / dstWidth;
+                int factorY = source.Height / dstHeight;
+                if (factorX < 1 || factorY < 1) return false;
+
+                int ySize = dstWidth * dstHeight;
+                int cWidth = dstWidth / 2;
+                int cHeight = dstHeight / 2;
+
+                return CopyPlane(planes[0], source.Width, destination, 0,
+                           dstWidth, dstHeight, factorX, factorY, rowScratch)
+                    && CopyPlane(planes[1], source.Width / 2, destination, ySize,
+                           cWidth, cHeight, factorX, factorY, rowScratch)
+                    && CopyPlane(planes[2], source.Width / 2, destination, ySize + (cWidth * cHeight),
+                           cWidth, cHeight, factorX, factorY, rowScratch);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Copie l'image source en I420 packé pleine résolution (pour l'encodeur).
+        /// </summary>
+        public static bool CopyToI420(AndroidImage source, byte[] destination, byte[] rowScratch)
+        {
+            try
+            {
+                var planes = source.GetPlanes();
+                if (planes == null || planes.Length < 3) return false;
+
+                int width = source.Width;
+                int height = source.Height;
+                int ySize = width * height;
+                int cWidth = width / 2;
+                int cHeight = height / 2;
+
+                return CopyPlane(planes[0], width, destination, 0,
+                           width, height, 1, 1, rowScratch)
+                    && CopyPlane(planes[1], cWidth, destination, ySize,
+                           cWidth, cHeight, 1, 1, rowScratch)
+                    && CopyPlane(planes[2], cWidth, destination, ySize + (cWidth * cHeight),
+                           cWidth, cHeight, 1, 1, rowScratch);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Écrit un buffer I420 packé dans l'<see cref="AndroidImage"/> d'entrée d'un
+        /// encodeur MediaCodec (COLOR_FormatYUV420Flexible). Les stride et pixelStride
+        /// de l'encodeur sont respectés (NV12, I420 ou padding).
+        /// </summary>
+        public static void CopyI420ToImage(byte[] source, int width, int height, AndroidImage destination)
+        {
+            try
+            {
+                var planes = destination.GetPlanes();
+                if (planes == null || planes.Length < 3) return;
+
+                int ySize = width * height;
+                int cSize = ySize / 4;
+
+                WritePlane(source, 0, width, height, planes[0]);
+                WritePlane(source, ySize, width / 2, height / 2, planes[1]);
+                WritePlane(source, ySize + cSize, width / 2, height / 2, planes[2]);
+            }
+            catch
+            {
+                // Un encodeur peut exposer des buffers plus petits que prévu (stride/padding) :
+                // on ignore la frame plutôt que de tuer la boucle d'encodage.
+            }
+        }
+
+        private static bool CopyPlane(
+            AndroidImage.Plane plane,
+            int sourceWidth,
+            byte[] destination,
+            int destinationOffset,
+            int dstWidth,
+            int dstHeight,
+            int factorX,
+            int factorY,
+            byte[] rowScratch)
+        {
+            var buffer = plane.Buffer;
+            if (buffer == null) return false;
+
+            int rowStride = plane.RowStride;
+            int pixelStride = plane.PixelStride;
+            if (rowStride <= 0 || pixelStride <= 0) return false;
+
+            int usedBytesPerRow = ((sourceWidth - 1) * pixelStride) + 1;
+            if (usedBytesPerRow > rowScratch.Length) return false;
+
+            int limit = buffer.Limit();
+            int write = destinationOffset;
+
+            for (int row = 0; row < dstHeight; row++)
+            {
+                int position = (row * factorY) * rowStride;
+                if (position < 0 || position + usedBytesPerRow > limit) return false;
+
+                buffer.Position(position);
+                buffer.Get(rowScratch, 0, usedBytesPerRow);
+
+                int source = 0;
+                int sourceStep = factorX * pixelStride;
+                for (int column = 0; column < dstWidth; column++)
+                {
+                    destination[write++] = rowScratch[source];
+                    source += sourceStep;
+                }
+            }
+
+            return true;
+        }
+
+        private static void WritePlane(byte[] source, int sourceOffset, int width, int height, AndroidImage.Plane plane)
+        {
+            var buffer = plane.Buffer;
+            if (buffer == null) return;
+
+            int rowStride = plane.RowStride;
+            int pixelStride = plane.PixelStride;
+
+            if (pixelStride == 1)
+            {
+                // Cas nominal (I420 / plan Y) : copie ligne à ligne, padding de ligne géré.
+                for (int row = 0; row < height; row++)
+                {
+                    buffer.Position(row * rowStride);
+                    buffer.Put(source, sourceOffset + (row * width), width);
+                }
+            }
+            else
+            {
+                // Plan entrelacé (NV12/NV21) : un octet sur deux seulement.
+                for (int row = 0; row < height; row++)
+                {
+                    int rowBase = row * rowStride;
+                    int sourceRow = sourceOffset + (row * width);
+                    for (int column = 0; column < width; column++)
+                    {
+                        buffer.Put(rowBase + (column * pixelStride), (sbyte)source[sourceRow + column]);
+                    }
+                }
+            }
+        }
+    }
+}

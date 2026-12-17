@@ -6,11 +6,17 @@ et peut être enregistré en MP4 (ralenti possible selon le FPS choisi).
 
 ## Fonctionnement
 
-- **Aperçu différé** : `Camera2` alimente un `ImageReader` (1280×720, NV21) ;
-  les frames sont stockées dans un buffer circulaire et rejouées par un thread de
-  rendu après le délai choisi (`DelayedCameraSurfaceView`).
-- **Enregistrement** : `VideoRecordingService` encode les frames en H.264 via
-  `MediaCodec` + `MediaMuxer` vers `DCIM/Camera/DelayCam_dd-MM-yy_HH-mm_{fps}fps.mp4`.
+- **Capture** : `Camera2` alimente un `ImageReader` YUV_420_888 (1280×720) sur un
+  `HandlerThread` dédié. Aucune frame ne transite par le thread UI.
+- **Aperçu différé** : chaque frame est réduite en I420 640×360 (respect des
+  `RowStride`/`PixelStride`) et stockée dans un **buffer circulaire préalloué**
+  (`DelayFrameRing`). Le rendu (`PreviewRenderer`) lit la frame la plus proche de
+  « maintenant − délai » par recherche binaire et l'affiche via **OpenGL ES 2.0**
+  (3 textures LUMINANCE + shader YUV→RGB, rotation et cadrage « cover » gérés au
+  niveau des vertices). Aucun JPEG, aucune allocation par frame.
+- **Enregistrement** : `VideoEncoder` encode les frames 1280×720 en H.264 via
+  `MediaCodec` (`COLOR_FormatYUV420Flexible` + `GetInputImage`, donc strides
+  respectés) puis muxe en `DCIM/Camera/DelayCam_dd-MM-yy_HH-mm_{fps}fps.mp4`.
   Les timestamps sont espacés selon le FPS de lecture → effet ralenti.
 - **UI** : Shell MAUI (`CameraPage`), titre centré via un `ShellRenderer` custom,
   sélecteur de FPS, overlays et `LogService` (fichier `Documents/DelayCam_Logs/`).
@@ -19,13 +25,48 @@ et peut être enregistré en MP4 (ralenti possible selon le FPS choisi).
 
 | Chemin | Rôle |
 |---|---|
-| `Views/CameraPage.xaml(.cs)` | Page principale : Camera2, permissions, délai, enregistrement |
-| `Controls/DelayedCameraView.cs` | Contrôle MAUI + handlers par plateforme |
-| `Platforms/Android/DelayedCameraSurfaceView.cs` | Buffer circulaire + rendu différé |
-| `Platforms/Android/VideoRecordingService.cs` | Encodage H.264 / MP4 |
+| `Services/DelayCamSettings.cs` | Résolutions, cadences et budget mémoire du buffer |
+| `Platforms/Android/Camera/CameraEngine.cs` | Camera2, ImageReader, alimentation buffer + encodeur |
+| `Platforms/Android/Camera/DelayFrameRing.cs` | Buffer circulaire de frames I420 (mémoire bornée) |
+| `Platforms/Android/Camera/YuvFrameCopy.cs` | Conversions YUV/JPEG-free (stride-aware) |
+| `Platforms/Android/Camera/GlDelayPreviewView.cs` | `GLSurfaceView` d'aperçu |
+| `Platforms/Android/Camera/PreviewRenderer.cs` | Shader YUV→RGB, rotation, cadrage |
+| `Platforms/Android/Camera/VideoEncoder.cs` | Encodage H.264 / MP4 + galerie |
+| `Controls/DelayedCameraView.cs` | Contrôle MAUI + handler (pont vers le pipeline) |
+| `Views/CameraPage.xaml(.cs)` | Page principale : délai, mode direct/différé, enregistrement |
 | `Platforms/Android/CenteredTitle*` | Renderer Shell (titre centré) |
 | `Services/LogService.cs` | Journalisation mémoire + fichier |
 | `Directory.Build.props` | Sort les fichiers intermédiaires (`obj`) du dossier OneDrive |
+
+## Mémoire et performances
+
+L'ancienne implémentation stockait des frames 720p **non bornées** (délai + 5 s) et
+convertissait chaque image affichée en JPEG puis en `Bitmap` sur un canvas logiciel :
+plusieurs centaines de Mo et 35-60 ms de CPU par frame, d'où le lag.
+
+Désormais :
+
+| Élément | Valeur |
+|---|---|
+| Frame d'aperçu | 640×360 I420 = 345 600 o |
+| Buffer | 455 frames préallouées ≈ 150 Mo (mémoire fixe, zéro allocation ensuite) |
+| Délai max | `(capacité − 1) / 30 fps` ≈ 15 s (le slider est borné automatiquement) |
+| Coût par frame affichée | copie 345 Ko + 3 uploads de texture + 1 draw call |
+| Coût par frame capturée | copie YUV (RowStride) + réduction 2× |
+
+Pour allonger le délai, augmenter `RingMemoryBudgetBytes` dans `DelayCamSettings`
+(compenser éventuellement avec une résolution d'aperçu plus basse).
+
+## Limites connues
+
+- Le ralenti (120/240 fps) dépend du matériel : une session Camera2 « normale »
+  plafonne autour de 30-60 fps. Le FPS de capture demandé est donc borné
+  (`CameraEngine.SetCaptureFps`) et journalisé ; la capture haut débit exigerait une
+  `ConstrainedHighSpeedCaptureSession` (à ajouter si nécessaire).
+- La matrice couleur du shader suppose du BT.601 « video range » (sortie Camera2
+  standard). Sur un appareil qui fournit du full range, l'image paraîtrait délavée.
+- L'aperçu n'est pas miroité pour la caméra frontale (cohérent avec le fichier
+  enregistré). Voir `PreviewRenderer.Configure(..., mirror)` pour l'activer.
 
 ## Prérequis
 
