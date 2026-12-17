@@ -62,11 +62,34 @@ namespace Delay_Cam.Controls
         private object? AndroidHandler => null;
 #endif
 
+        /// <summary>
+        /// Demande de démarrage. Mémorisée car OnAppearing de la page peut s'exécuter
+        /// **avant** que MAUI n'attache le handler (donc avant l'existence du moteur) :
+        /// le handler rejoue la demande dans ConnectHandler.
+        /// </summary>
+        internal bool StartRequested { get; private set; }
+
         /// <summary>Ouvre la caméra et démarre l'aperçu (permission déjà accordée).</summary>
-        public void Start() => AndroidHandler?.StartPreview();
+        public void Start()
+        {
+            StartRequested = true;
+
+            if (AndroidHandler == null)
+            {
+                AppLog.Warn("Pipeline",
+                    "Start() demandé avant l'attachement du handler : démarrage différé");
+                return;
+            }
+
+            AndroidHandler.StartPreview();
+        }
 
         /// <summary>Libère la caméra et le thread de capture.</summary>
-        public void Stop() => AndroidHandler?.StopPreview();
+        public void Stop()
+        {
+            StartRequested = false;
+            AndroidHandler?.StopPreview();
+        }
 
         /// <summary>Démarre l'enregistrement MP4.</summary>
         public bool StartRecording() => AndroidHandler?.StartRecording() ?? false;
@@ -103,6 +126,14 @@ namespace Delay_Cam.Controls
             base.ConnectHandler(platformView);
 
             EnsureEngine(platformView);
+
+            // La page a pu appeler Start() avant l'attachement du handler : on rejoue.
+            if (VirtualView?.StartRequested == true)
+            {
+                AppLog.Info("Pipeline",
+                    "Handler attaché après la demande de démarrage : lancement de l'aperçu");
+                StartPreview();
+            }
         }
 
         private void EnsureEngine(GlDelayPreviewView platformView)
@@ -147,7 +178,11 @@ namespace Delay_Cam.Controls
 
             EnsureEngine(platformView);
 
-            if (_engine == null) return;
+            if (_engine == null)
+            {
+                AppLog.Error("Pipeline", "Moteur caméra indisponible : aperçu impossible");
+                return;
+            }
 
             AppLog.Info("Pipeline",
                 $"StartPreview : délai={VirtualView?.DelaySeconds}s, fps={VirtualView?.CaptureFps}");

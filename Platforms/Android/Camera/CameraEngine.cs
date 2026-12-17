@@ -578,6 +578,10 @@ namespace Delay_Cam.Platforms.Android.Camera
                 long storeIntervalNs = 1_000_000_000L / DelayCamSettings.PreviewStoreFps;
                 if (_lastStoredNs == 0 || timestampNs - _lastStoredNs >= storeIntervalNs)
                 {
+                    // Instantané AVANT toute lecture des plans (sinon `remaining` reflète
+                    // la position laissée par la copie précédente).
+                    string? frameInfo = _previewStarted ? null : YuvFrameCopy.Describe(image);
+
                     if (YuvFrameCopy.DownscaleToI420(
                             image,
                             DelayCamSettings.PreviewWidth,
@@ -594,7 +598,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                         {
                             _previewStarted = true;
                             AppLog.Info("Camera",
-                                $"Première frame exploitable : {YuvFrameCopy.Describe(image)} " +
+                                $"Première frame exploitable : {frameInfo} " +
                                 $"→ buffer {DelayCamSettings.PreviewWidth}x{DelayCamSettings.PreviewHeight}");
                             PreviewReady?.Invoke(this, EventArgs.Empty);
                         }

@@ -1,0 +1,84 @@
+{
+    // Tâches MSBuild / adb utilisées par launch.json et exécutables à la main
+    // (Terminal > Exécuter la tâche…).
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "dotnet: build android (Debug)",
+            "detail": "Compile Delay Cam pour net10.0-android en Debug (utilisé par F5).",
+            "type": "process",
+            "command": "dotnet",
+            "args": [
+                "build",
+                "${workspaceFolder}/Delay Cam.csproj",
+                "-f",
+                "net10.0-android",
+                "-c",
+                "Debug"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": "$msCompile",
+            "presentation": {
+                "reveal": "silent",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
+            "label": "dotnet: build android (Release)",
+            "detail": "Compile Delay Cam pour net10.0-android en Release.",
+            "type": "process",
+            "command": "dotnet",
+            "args": [
+                "build",
+                "${workspaceFolder}/Delay Cam.csproj",
+                "-f",
+                "net10.0-android",
+                "-c",
+                "Release"
+            ],
+            "problemMatcher": "$msCompile",
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
+            "label": "adb: list devices",
+            "detail": "Appareils Android connectés (adb non présent dans le PATH).",
+            "type": "process",
+            "command": "C:/Program Files (x86)/Android/android-sdk/platform-tools/adb.exe",
+            "args": [
+                "devices",
+                "-l"
+            ],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "adb: logcat DelayCam",
+            "detail": "Flux des journaux applicatifs (tag DelayCam). Ctrl+C pour arrêter.",
+            "type": "process",
+            "command": "C:/Program Files (x86)/Android/android-sdk/platform-tools/adb.exe",
+            "args": [
+                "logcat",
+                "-s",
+                "DelayCam:*"
+            ],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        }
+    ]
+}

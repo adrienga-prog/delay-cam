@@ -112,12 +112,14 @@ namespace Delay_Cam.Platforms.Android.Camera
                         "Attribut de shader introuvable (localisation -1) : rien ne sera dessiné");
                 }
 
+                Engine?.Stats.GlState = "ok";
                 Engine?.Stats.GlSurfaceCreated();
             }
             catch (Exception ex)
             {
                 AppLog.Critical("GL", "Initialisation OpenGL impossible (écran noir)", ex);
                 Engine?.ReportStatus($"Erreur OpenGL : {ex.Message}");
+                if (Engine != null) Engine.Stats.GlState = "erreur";
                 _program = 0;
             }
         }

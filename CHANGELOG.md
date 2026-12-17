@@ -35,6 +35,33 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.3.2-alpha.1] - 2026-12-18
+
+Correctif de l'écran noir + outillage de débogage VS Code.
+
+### Corrigé
+- **Écran noir au démarrage (cause identifiée par les journaux)** : `OnAppearing`
+  appelait `DelayedCameraView.Start()` **avant** que MAUI n'attache le handler
+  (`+850 ms` contre `+1190 ms`). `Handler` était donc `null`, l'appel ne faisait rien
+  et la caméra n'était jamais ouverte (aucune ligne `[Camera]`, GL tournait sur un
+  buffer vide). La demande de démarrage est désormais mémorisée
+  (`StartRequested`) et rejouée depuis `ConnectHandler`.
+- `YuvFrameCopy.Describe` est capturé **avant** la lecture des plans (sinon le
+  `remaining` journalisé reflétait la position laissée par la copie précédente).
+
+### Ajouté
+- Débogage **F5 dans VS Code** : `.vscode/launch.json` (débogueur `maui`),
+  `.vscode/tasks.json` (build Android Debug/Release + adb) et
+  `.vscode/settings.json` (chemins réels du SDK Android et du JDK 21).
+- Message d'erreur explicite si `Start()` est appelé sans handler, et si le moteur
+  caméra est indisponible au moment du démarrage.
+
+### Vérifié sur appareil (HONOR VKJ-NX9, Android 17 / API 37)
+- `1280x720` supporté en YUV_420_888, plages AE `[10-10] [15-15] [24-24] [10-30] [30-30]`,
+  plage `[30-30]` retenue.
+- Capture réelle 29-30 fps, `copieKO=0`, buffer se remplit (126/455 en 10 s),
+  GL : 120 draws / 30 uploads par 2 s, `sansFrame=0`, première frame affichée à +643 ms.
+
 ## [0.3.1-alpha.1] - 2026-12-18
 
 Environnement de diagnostic complet + durcissement du réglage de cadence.

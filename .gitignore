@@ -46,7 +46,11 @@ Publish/
 
 # --- Visual Studio / VS Code / Rider ---
 .vs/
-.vscode/
+.vscode/*
+# Configuration de débogage partagée (F5) : versionnée volontairement
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/settings.json
 .idea/
 *.suo
 *.user

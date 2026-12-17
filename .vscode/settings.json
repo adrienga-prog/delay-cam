@@ -1,0 +1,24 @@
+{
+    // ---------------------------------------------------------------------
+    // Chemins réels des SDK sur cette machine.
+    // L'extension .NET MAUI cherche par défaut dans %LOCALAPPDATA%\Android\Sdk,
+    // qui n'existe pas ici : le SDK Android est installé par Visual Studio.
+    // ---------------------------------------------------------------------
+    "maui.configuration.androidSdkPreferredPath": "C:\\Program Files (x86)\\Android\\android-sdk",
+    "maui.configuration.javaSdkPreferredPath": "C:\\Program Files\\Android\\openjdk\\jdk-21.0.13.1",
+
+    // launch.json fait foi : sans ceci, l'extension peut imposer sa propre
+    // configuration de build active au lieu de celle déclarée dans launch.json.
+    "maui.configuration.useLaunchJsonConfigurations": true,
+
+    // Le projet est dans OneDrive : on exclut les sorties de build de l'indexation
+    // et de la surveillance de fichiers (perf + évite des verrous de fichiers).
+    "files.watcherExclude": {
+        "**/bin/**": true,
+        "**/obj/**": true
+    },
+    "search.exclude": {
+        "**/bin": true,
+        "**/obj": true
+    }
+}

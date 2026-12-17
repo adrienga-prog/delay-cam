@@ -85,6 +85,42 @@ Le projet est en **pré-1.0** : `0.MINOR.PATCH[-stage.N]` (SemVer 2.0), voir
 - La version installée est journalisée au démarrage (`App` dans les logs), donc
   un fichier de log permet toujours de savoir quel build l'a produit.
 
+## Déboguer avec VS Code (F5)
+
+Le projet se débogue avec l'extension **.NET MAUI** pour VS Code
+(`ms-dotnettools.dotnet-maui`), qui s'appuie sur `ms-dotnettools.csharp` et
+`ms-dotnettools.csdevkit`. Ce n'est **pas** le débogueur `coreclr` (réservé aux
+applications de bureau) : le type `maui` compile, déploie sur l'appareil via `adb`
+puis attache le débogueur au processus Android (points d'arrêt, variables, pas à pas).
+
+Tout est déjà configuré dans `.vscode/` :
+
+| Fichier | Rôle |
+|---|---|
+| `launch.json` | une seule configuration `.NET MAUI — Android (Debug)` → **F5 démarre directement**, sans choix de débogueur |
+| `tasks.json` | `dotnet: build android (Debug)` (utilisée avant le lancement), `Release`, `adb: list devices`, `adb: logcat DelayCam` |
+| `settings.json` | chemins réels du SDK Android (`C:\Program Files (x86)\Android\android-sdk`) et du JDK 21 (`C:\Program Files\Android\openjdk\jdk-21.0.13.1`) + `useLaunchJsonConfigurations` |
+
+Procédure :
+
+1. Ouvrir le dossier du projet dans VS Code (attendre la fin du chargement C#).
+2. Brancher l'appareil (débloqué, débogage USB autorisé). Vérifier avec
+   *Terminal > Exécuter la tâche… > adb: list devices*.
+3. **F5**. La séquence est : build → déploiement → lancement → attachement.
+4. La première fois, l'extension peut demander la **cible** (appareil/émulateur) :
+   elle est ensuite mémorisée par projet. Pour la figer explicitement, ajouter
+   `"device": "A5RUUT6313004722"` dans `launch.json` (ou un nom d'AVD).
+
+Remarques :
+
+- **Fermer la session de debug de Visual Studio** avant de lancer F5 dans VS Code :
+  les deux IDE verrouillent les mêmes fichiers (`obj`/`bin`) et le build échoue
+  avec `XALNS7024 … file is locked`.
+- Les journaux applicatifs s'affichent dans *adb: logcat DelayCam* (ou dans le
+  fichier décrit ci-dessus).
+- Le point d'arrêt doit être posé dans du code C# exécuté après le lancement
+  (les points posés dans `MauiProgram.CreateMauiApp` sont atteints très tôt).
+
 ## Diagnostic (journaux)
 
 Un écran noir doit toujours laisser une trace exploitable. Trois façons de récupérer

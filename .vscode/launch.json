@@ -1,0 +1,34 @@
+{
+    // Débogage F5 d'une application .NET MAUI (Android) dans VS Code.
+    //
+    // Débogueur utilisé : type "maui", fourni par l'extension
+    //   ms-dotnettools.dotnet-maui (déjà installée) qui s'appuie sur
+    //   ms-dotnettools.csharp / ms-dotnettools.csdevkit pour le moteur .NET.
+    //   Ce n'est PAS le débogueur "coreclr" (réservé au bureau) : le type "maui"
+    //   compile, déploie via adb puis attache le débogueur au processus Android.
+    //
+    // Une seule configuration est déclarée : F5 démarre donc directement,
+    // sans sélecteur de débogueur.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": ".NET MAUI — Android (Debug)",
+            "type": "maui",
+            "request": "launch",
+            "project": "${workspaceFolder}/Delay Cam.csproj",
+            "configuration": "Debug",
+            "targetFramework": "net10.0-android",
+            // Compile avant de déployer (tâche définie dans tasks.json).
+            "preLaunchTask": "dotnet: build android (Debug)"
+
+            // La cible (appareil / émulateur) n'est pas figée ici : l'extension
+            // utilise la cible persistée dans la barre d'état (sélection demandée
+            // une seule fois, puis mémorisée par projet).
+            //
+            // Pour figer explicitement l'appareil actuellement branché
+            // (VKJ_NX9, série A5RUUT6313004722), remplacer la ligne ci-dessus par :
+            // "device": "A5RUUT6313004722",
+            // (ou le nom de l'AVD, ex. "MAUI_Emulator_API_36", pour l'émulateur)
+        }
+    ]
+}
