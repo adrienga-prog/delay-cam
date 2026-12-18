@@ -35,6 +35,12 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.7.4-alpha.1] - 2026-12-18
+
+### Modifié
+- Espacement picto → libellé **réduit de 10 %** (marge haute des libellés : 10 dp → **8 dp**).
+  Mesuré sur l'appareil : écart passé de **63 px à 56 px**.
+
 ## [0.7.3-alpha.1] - 2026-12-18
 
 ### Modifié
