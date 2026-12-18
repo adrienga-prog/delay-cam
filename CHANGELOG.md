@@ -18,6 +18,19 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [Non publié]
+
+### Corrigé — « Caméra arrière en cours d'ouverture » restait affiché
+- Le message est émis par le moteur à chaque (ré)ouverture de caméra, mais l'UI ne
+  l'effaçait que sur `PreviewReady`. Quand il arrivait **après** le premier rendu
+  (bascule de caméra, changement de cadence, retour au premier plan), il se posait après
+  l'effacement et restait collé au bas de l'aperçu **indéfiniment**, alors que l'image
+  était déjà affichée.
+- Il est désormais traité comme un état **transitoire** :
+  `UpdateStatus(status, autoClear: true)` (effacement automatique après 3 s, comme les
+  autres notices). Vérifié sur appareil : les séries de bascules 120/240 fps ne laissent
+  plus de message résiduel.
+
 ## [0.9.0-beta.1] - 2026-12-18
 
 **Release de production** (canal Play : production) : `versionCode` **900**.

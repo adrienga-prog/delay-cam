@@ -161,7 +161,14 @@ namespace Delay_Cam.Views
                 return;
             }
 
-            UpdateStatus(status);
+            // « Caméra arrière/frontale en cours d'ouverture » est un état TRANSITOIRE. Il
+            // est normalement effacé par PreviewReady, mais le moteur peut l'émettre APRÈS
+            // le premier rendu (bascule de caméra, réouverture au retour au premier plan) :
+            // le message arrivait alors après l'effacement et restait affiché pour toujours.
+            // On l'affiche donc avec effacement automatique (3 s), comme les autres notices.
+            bool transient = status.Contains("en cours d'ouverture", StringComparison.OrdinalIgnoreCase);
+
+            UpdateStatus(status, autoClear: transient);
         }
 
         private void OnCameraPreviewReady(object? sender, EventArgs e)
