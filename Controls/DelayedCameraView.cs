@@ -97,6 +97,9 @@ namespace Delay_Cam.Controls
         /// <summary>Bascule entre caméra frontale et dorsale.</summary>
         public void SwitchCamera() => AndroidHandler?.SwitchCamera();
 
+        /// <summary>Fait pivoter l'aperçu de 90° (correction d'orientation du capteur).</summary>
+        public void RotatePreview() => AndroidHandler?.RotatePreview();
+
         /// <summary>Arrête l'enregistrement et retourne le chemin du fichier (null en cas d'échec).</summary>
         public Task<string?> StopRecordingAsync() =>
             AndroidHandler?.StopRecordingAsync() ?? Task.FromResult<string?>(null);
@@ -218,6 +221,12 @@ namespace Delay_Cam.Controls
         {
             AppLog.Info("Pipeline", "Bascule caméra demandée depuis l'UI");
             _engine?.ToggleCamera();
+        }
+
+        public void RotatePreview()
+        {
+            AppLog.Info("Pipeline", "Rotation de l'aperçu demandée depuis l'UI");
+            _engine?.RotatePreview();
         }
 
         public void StopPreview() => _engine?.Stop();

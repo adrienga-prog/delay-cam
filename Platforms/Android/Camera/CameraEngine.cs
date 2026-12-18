@@ -19,6 +19,20 @@ namespace Delay_Cam.Platforms.Android.Camera
     /// </summary>
     internal sealed class CameraEngine : Java.Lang.Object
     {
+        /// <summary>
+        /// Capture haute cadence (sessions contraintes) : désactivée.
+        ///
+        /// Le HAL de l'appareil de test refuse la rafale
+        /// (« supportBatchmodeScene is invalid » → liste de requêtes vide), ce qui
+        /// provoquait des redémarrages en boucle : aperçu sacadé à 120/240, aucune
+        /// image à 60, et enregistrements démarrés pendant un redémarrage (fichiers
+        /// illisibles). Le capteur n'expose d'ailleurs que 30 fps en session normale.
+        ///
+        /// Le ralenti est donc obtenu **côté fichier** : capture 30 fps, timestamps
+        /// espacés selon le facteur demandé (240 → ×8).
+        /// </summary>
+        private static readonly bool EnableHighSpeedCapture = false;
+
         private readonly global::Android.Content.Context _context;
         private readonly DelayFrameRing _ring;
         private readonly byte[] _previewScratch = new byte[DelayCamSettings.PreviewFrameBytes];
@@ -59,6 +73,8 @@ namespace Delay_Cam.Platforms.Android.Camera
         private int _captureHeight = DelayCamSettings.CaptureHeight;
         private int _encodeWidth = DelayCamSettings.CaptureWidth;
         private int _encodeHeight = DelayCamSettings.CaptureHeight;
+        private int _frontRotationOffset;
+        private int _rearRotationOffset = 180;
         private global::Android.Graphics.SurfaceTexture? _probeTexture;
         private long _probeFrames;
         private long _probeReported;
@@ -92,10 +108,30 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// <summary>
         /// Correction d'orientation de l'aperçu, en degrés.
         ///
-        /// La caméra dorsale de l'appareil de test est montée à l'envers par rapport
-        /// à l'orientation déduite de <c>SensorOrientation</c> : on ajoute 180°.
+        /// Valeur de départ : 180° pour la dorsale, 0° pour la frontale. Elle est
+        /// ajustable en direct (menu Diagnostic → « Rotation de l'aperçu ») car le
+        /// montage du capteur varie d'un modèle à l'autre.
         /// </summary>
-        public int PreviewRotationOffset => IsFrontFacing ? 0 : 180;
+        public int PreviewRotationOffset =>
+            ((IsFrontFacing ? _frontRotationOffset : _rearRotationOffset) % 360 + 360) % 360;
+
+        /// <summary>Fait pivoter l'aperçu de 90° (sens horaire) pour la caméra courante.</summary>
+        public void RotatePreview(int deltaDegrees = 90)
+        {
+            if (IsFrontFacing)
+            {
+                _frontRotationOffset = ((_frontRotationOffset + deltaDegrees) % 360 + 360) % 360;
+            }
+            else
+            {
+                _rearRotationOffset = ((_rearRotationOffset + deltaDegrees) % 360 + 360) % 360;
+            }
+
+            AppLog.Info("Camera",
+                $"Correction d'orientation ({(IsFrontFacing ? "frontale" : "arrière")}) = {PreviewRotationOffset}°");
+
+            CameraChanged?.Invoke(this, EventArgs.Empty);
+        }
 
         /// <summary>Cadence de capture réellement demandée (bornée à ce qu'une session normale accepte).</summary>
         public int CaptureFps => _requestedFps;
@@ -132,8 +168,11 @@ namespace Delay_Cam.Platforms.Android.Camera
             _highSpeedUnsupported = false;   // nouvelle tentative autorisée
             AppLog.Info("Camera", $"Cadence de capture demandée : {fps} fps");
 
-            if (_running)
+            if (_running && EnableHighSpeedCapture)
             {
+                // Le mode de capture peut changer (normal ↔ haute cadence) : il faut
+                // alors recréer la session. Sans haute cadence, seule la cadence de
+                // lecture du fichier change → aucun redémarrage, aucun à-coup.
                 RestartPipeline($"cadence → {fps} fps");
             }
         }
@@ -472,6 +511,15 @@ namespace Delay_Cam.Platforms.Android.Camera
             if (_requestedFps <= 30)
             {
                 AppLog.Info("Camera", $"Mode capture NORMAL ({_captureWidth}x{_captureHeight}, {_requestedFps} fps)");
+                return;
+            }
+
+            if (!EnableHighSpeedCapture)
+            {
+                int factor = Math.Max(1, _requestedFps / 30);
+                AppLog.Info("Camera",
+                    $"{_requestedFps} fps demandés : capture en mode NORMAL ({_captureWidth}x{_captureHeight}, " +
+                    $"{Math.Min(_requestedFps, 30)} fps max), ralenti ×{factor} obtenu à l'encodage");
                 return;
             }
 
@@ -860,7 +908,9 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 var facing = (candidate.Get(CameraCharacteristics.LensFacing) as Java.Lang.Integer)?.IntValue();
                 bool isFront = facing == (int)LensFacing.Front;
-                bool supportsFps = _requestedFps > 30 && SupportsHighSpeed(candidate, _requestedFps);
+                bool supportsFps = EnableHighSpeedCapture
+                    && _requestedFps > 30
+                    && SupportsHighSpeed(candidate, _requestedFps);
 
                 candidates.Add((id, candidate, isFront, supportsFps));
 
@@ -1388,7 +1438,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             // Sans haute cadence (HAL qui refuse), on ralentit quand même le fichier en
             // espaçant davantage les timestamps (plancher 10 fps pour rester lisible).
             double measured = _measuredFps > 1 ? _measuredFps : Math.Min(_requestedFps, 30);
-            int playbackFps = Math.Clamp((int)Math.Round(measured / requestedSlowFactor), 10, 30);
+            int playbackFps = Math.Clamp((int)Math.Round(measured / requestedSlowFactor), 5, 30);
             double effectiveSlowFactor = Math.Max(1.0, measured / playbackFps);
 
             var (encodeWidth, encodeHeight) = ChooseEncodeSize();

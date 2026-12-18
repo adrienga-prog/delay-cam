@@ -35,6 +35,35 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.4.2-alpha.1] - 2026-12-18
+
+Stabilisation : plus de tentative haute cadence, ralenti par timestamps uniquement.
+
+### Corrigé
+- **60 fps : aucune image**, **120/240 fps : aperçu sacadé**, **vidéo 240 illisible** —
+  même cause : la session contrainte haute cadence, refusée par le HAL Honor,
+  provoquait des redémarrages en boucle du pipeline, et l'enregistrement pouvait
+  démarrer pendant un redémarrage (aucune frame écrite → MP4 sans piste lisible).
+  La haute cadence est maintenant **désactivée** (`EnableHighSpeedCapture = false`) :
+  capture en mode normal (30 fps, fluide), ralenti obtenu à l'encodage.
+- Changement de cadence : **plus aucun redémarrage** du pipeline (seule la cadence
+  de lecture du fichier change) → plus d'à-coups en passant 30 → 60 → 120 → 240.
+- Enregistrement : si **aucune image** n'a été encodée, le fichier est supprimé et
+  une erreur claire est remontée (fini les fichiers illisibles).
+- Plancher de cadence de lecture abaissé à 5 fps : à partir de 30 fps captés,
+  240 demandés donnent un ralenti ×6 lisible.
+
+### Ajouté
+- **Réglage de l'orientation de l'aperçu** : appui sur la ligne de statut →
+  *Diagnostic* → **« Rotation de l'aperçu (+90°) »**. Chaque appui tourne de 90° et
+  journalise la valeur (`Correction d'orientation (arrière) = N°`), à me communiquer
+  pour la figer par défaut. La dorsale démarre à 180°, la frontale à 0°.
+
+### Note
+- Le vrai 240 fps reste inaccessible sur cet appareil (HAL) : la capture plafonne à
+  30 fps et le ralenti est un ralenti « par timestamps » (mouvement non plus fluide,
+  mais rendu ralenti).
+
 ## [0.4.1-alpha.1] - 2026-12-18
 
 Sélection manuelle de la caméra + orientation dorsale + ralenti garanti.

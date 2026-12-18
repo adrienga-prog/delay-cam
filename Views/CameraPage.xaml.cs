@@ -169,15 +169,21 @@ namespace Delay_Cam.Views
             const string showAction = "Afficher les dernières lignes";
             const string copyAction = "Copier les logs";
             const string shareAction = "Partager le fichier de log";
+            const string rotateAction = "Rotation de l'aperçu (+90°)";
             const string infoAction = "Infos version";
 
             string choice = await DisplayActionSheetAsync(
-                "Diagnostic", "Annuler", null, showAction, copyAction, shareAction, infoAction);
+                "Diagnostic", "Annuler", null, rotateAction, showAction, copyAction, shareAction, infoAction);
 
             try
             {
                 switch (choice)
                 {
+                    case rotateAction:
+                        CameraView.RotatePreview();
+                        UpdateStatus("Rotation de l'aperçu ajustée", autoClear: true);
+                        break;
+
                     case showAction:
                         string recent = AppLog.GetRecentText(30);
                         await DisplayAlertAsync("Logs récents", recent, "OK");

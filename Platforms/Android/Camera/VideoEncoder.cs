@@ -177,6 +177,14 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             if (_outputPath != null && new JavaFile(_outputPath).Exists())
             {
+                if (_encodedFrames == 0)
+                {
+                    // Fichier sans aucune image : illisible dans tous les lecteurs.
+                    try { new JavaFile(_outputPath).Delete(); } catch { }
+                    Raise("Aucune image encodée : fichier supprimé (la caméra n'a rien fourni)");
+                    return null;
+                }
+
                 await AddToGallery(_outputPath);
                 Raise($"Vidéo enregistrée : {Path.GetFileName(_outputPath)} ({_encodedFrames} frames, {_droppedFrames} droppées)");
                 return _outputPath;
