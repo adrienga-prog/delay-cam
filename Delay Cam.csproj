@@ -4,8 +4,14 @@
         <TargetFrameworks>net10.0-android</TargetFrameworks>
         <TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('linux'))">$(TargetFrameworks);net10.0-ios;net10.0-maccatalyst</TargetFrameworks>
 
-        <!-- Cible Windows temporairement désactivée -->
-        <!-- <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks> -->
+        <!--
+            Cible Windows : sert uniquement de MAQUETTE d'interface sur PC.
+            Le pipeline caméra (Camera2 / MediaCodec / GL) est Android-only ; sur PC,
+            DelayedCameraView affiche un substitut visuel (voir son handler WINDOWS).
+            Intérêt : proportions d'un téléphone + Hot Reload + XAML Live Preview
+            + Arbre visuel/propriétés en direct, sans appareil branché.
+        -->
+        <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
 
         <!-- Note for MacCatalyst:
         The default runtime is maccatalyst-x64, except in Release config,
@@ -54,6 +60,13 @@
 
         <!-- Windows packaging -->
         <WindowsPackageType>None</WindowsPackageType>
+
+        <!--
+            WinUI/MSIX refuse un suffixe pré-version dans l'identité du paquet :
+            « 0.4.4-alpha.1 » échoue (Resizetizer). La maquette PC reçoit donc la
+            version numérique nue, Android/iOS/macOS gardent la version complète.
+        -->
+        <ApplicationDisplayVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">$(AppVersionCore)</ApplicationDisplayVersion>
 
         <!-- Supported OS versions -->
         <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>

@@ -13,6 +13,33 @@ namespace Delay_Cam.Controls
     /// Côté Android, il délègue tout le pipeline (capture Camera2, buffer circulaire,
     /// rendu OpenGL) au handler : aucun traitement d'image ne transite par le thread UI.
     /// </summary>
+    /// <summary>
+    /// Contrat entre la vue et son handler, indépendant de la plateforme.
+    /// Android fournit l'implémentation réelle (Camera2 + OpenGL ES) ; Windows
+    /// (maquette d'interface) et iOS/MacCatalyst fournissent des implémentations
+    /// neutres. Auparavant la vue castait son handler en type concret côté Android et
+    /// en « object » ailleurs, ce qui interdisait toute compilation sur les autres
+    /// cibles (iOS, MacCatalyst, Windows).
+    /// </summary>
+    internal interface IDelayedCameraHandler
+    {
+        bool IsEngineRunning { get; }
+
+        bool IsEngineRecording { get; }
+
+        void StartPreview();
+
+        void StopPreview();
+
+        void SwitchCamera();
+
+        void RotatePreview();
+
+        bool StartRecording();
+
+        Task<string?> StopRecordingAsync();
+    }
+
     public class DelayedCameraView : View
     {
         public static readonly BindableProperty DelaySecondsProperty = BindableProperty.Create(
@@ -44,9 +71,9 @@ namespace Delay_Cam.Controls
         /// <summary>Délai maximal atteignable compte tenu du budget mémoire du buffer.</summary>
         public int MaxDelaySeconds => DelayCamSettings.MaxDelaySeconds;
 
-        public bool IsRunning => AndroidHandler?.IsEngineRunning ?? false;
+        public bool IsRunning => NativeHandler?.IsEngineRunning ?? false;
 
-        public bool IsRecording => AndroidHandler?.IsEngineRecording ?? false;
+        public bool IsRecording => NativeHandler?.IsEngineRecording ?? false;
 
         public event EventHandler<string>? StatusChanged;
 
@@ -56,11 +83,8 @@ namespace Delay_Cam.Controls
 
         internal void NotifyPreviewReady() => PreviewReady?.Invoke(this, EventArgs.Empty);
 
-#if ANDROID
-        private DelayedCameraViewHandler? AndroidHandler => Handler as DelayedCameraViewHandler;
-#else
-        private object? AndroidHandler => null;
-#endif
+        /// <summary>Handler natif, quel que soit la plateforme (voir IDelayedCameraHandler).</summary>
+        private IDelayedCameraHandler? NativeHandler => Handler as IDelayedCameraHandler;
 
         /// <summary>
         /// Demande de démarrage. Mémorisée car OnAppearing de la page peut s'exécuter
@@ -74,39 +98,40 @@ namespace Delay_Cam.Controls
         {
             StartRequested = true;
 
-            if (AndroidHandler == null)
+            if (NativeHandler == null)
             {
                 AppLog.Warn("Pipeline",
                     "Start() demandé avant l'attachement du handler : démarrage différé");
                 return;
             }
 
-            AndroidHandler.StartPreview();
+            NativeHandler.StartPreview();
         }
 
         /// <summary>Libère la caméra et le thread de capture.</summary>
         public void Stop()
         {
             StartRequested = false;
-            AndroidHandler?.StopPreview();
+            NativeHandler?.StopPreview();
         }
 
         /// <summary>Démarre l'enregistrement MP4.</summary>
-        public bool StartRecording() => AndroidHandler?.StartRecording() ?? false;
+        public bool StartRecording() => NativeHandler?.StartRecording() ?? false;
 
         /// <summary>Bascule entre caméra frontale et dorsale.</summary>
-        public void SwitchCamera() => AndroidHandler?.SwitchCamera();
+        public void SwitchCamera() => NativeHandler?.SwitchCamera();
 
         /// <summary>Fait pivoter l'aperçu de 90° (correction d'orientation du capteur).</summary>
-        public void RotatePreview() => AndroidHandler?.RotatePreview();
+        public void RotatePreview() => NativeHandler?.RotatePreview();
 
         /// <summary>Arrête l'enregistrement et retourne le chemin du fichier (null en cas d'échec).</summary>
         public Task<string?> StopRecordingAsync() =>
-            AndroidHandler?.StopRecordingAsync() ?? Task.FromResult<string?>(null);
+            NativeHandler?.StopRecordingAsync() ?? Task.FromResult<string?>(null);
     }
 
 #if ANDROID
-    public class DelayedCameraViewHandler : ViewHandler<DelayedCameraView, GlDelayPreviewView>
+    public class DelayedCameraViewHandler
+        : ViewHandler<DelayedCameraView, GlDelayPreviewView>, IDelayedCameraHandler
     {
         public static readonly IPropertyMapper<DelayedCameraView, DelayedCameraViewHandler> Mapper =
             new PropertyMapper<DelayedCameraView, DelayedCameraViewHandler>(ViewHandler.ViewMapper)
@@ -265,7 +290,8 @@ namespace Delay_Cam.Controls
         }
     }
 #elif IOS || MACCATALYST
-    public class DelayedCameraViewHandler : ViewHandler<DelayedCameraView, UIKit.UIView>
+    public class DelayedCameraViewHandler
+        : ViewHandler<DelayedCameraView, UIKit.UIView>, IDelayedCameraHandler
     {
         public static readonly IPropertyMapper<DelayedCameraView, DelayedCameraViewHandler> Mapper =
             new PropertyMapper<DelayedCameraView, DelayedCameraViewHandler>(ViewHandler.ViewMapper);
@@ -275,9 +301,121 @@ namespace Delay_Cam.Controls
         }
 
         protected override UIKit.UIView CreatePlatformView() => new();
+
+        // Implémentation neutre : le pipeline caméra n'existe pas (encore) sur iOS.
+        public bool IsEngineRunning => false;
+
+        public bool IsEngineRecording => false;
+
+        public void StartPreview()
+        {
+        }
+
+        public void StopPreview()
+        {
+        }
+
+        public void SwitchCamera()
+        {
+        }
+
+        public void RotatePreview()
+        {
+        }
+
+        public bool StartRecording() => false;
+
+        public Task<string?> StopRecordingAsync() => Task.FromResult<string?>(null);
+    }
+#elif WINDOWS
+    /// <summary>
+    /// Cible Windows : maquette d'interface uniquement. Le pipeline caméra est
+    /// Android-only (Camera2 / MediaCodec / OpenGL ES), donc on rend un substitut
+    /// visuel occupant exactement la même place que l'aperçu vidéo sur téléphone.
+    /// Cela permet de dessiner/modifier l'UI sur PC avec Hot Reload et XAML Live
+    /// Preview, sans appareil branché.
+    /// </summary>
+    public class DelayedCameraViewHandler
+        : ViewHandler<DelayedCameraView, Microsoft.UI.Xaml.Controls.Border>, IDelayedCameraHandler
+    {
+        public static readonly IPropertyMapper<DelayedCameraView, DelayedCameraViewHandler> Mapper =
+            new PropertyMapper<DelayedCameraView, DelayedCameraViewHandler>(ViewHandler.ViewMapper);
+
+        public DelayedCameraViewHandler() : base(Mapper)
+        {
+        }
+
+        protected override Microsoft.UI.Xaml.Controls.Border CreatePlatformView()
+        {
+            var title = new Microsoft.UI.Xaml.Controls.TextBlock
+            {
+                Text = "Aperçu caméra",
+                FontSize = 20,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                    Windows.UI.Color.FromArgb(255, 176, 190, 197)),
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
+                TextAlignment = Microsoft.UI.Xaml.TextAlignment.Center,
+            };
+
+            var details = new Microsoft.UI.Xaml.Controls.TextBlock
+            {
+                Text = "Indisponible sur PC (Camera2 / MediaCodec = Android)\n"
+                     + "Maquette : modifiez l'interface ici, le rendu téléphone est identique",
+                FontSize = 12.5,
+                Margin = new Microsoft.UI.Xaml.Thickness(0, 8, 0, 0),
+                TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                    Windows.UI.Color.FromArgb(255, 120, 144, 156)),
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
+                TextAlignment = Microsoft.UI.Xaml.TextAlignment.Center,
+            };
+
+            var panel = new Microsoft.UI.Xaml.Controls.StackPanel
+            {
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
+                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                MaxWidth = 280,
+            };
+            panel.Children.Add(title);
+            panel.Children.Add(details);
+
+            return new Microsoft.UI.Xaml.Controls.Border
+            {
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                    Windows.UI.Color.FromArgb(255, 38, 50, 56)),
+                Child = panel,
+            };
+        }
+
+        // Implémentation neutre : maquette d'interface, aucun pipeline caméra.
+        public bool IsEngineRunning => false;
+
+        public bool IsEngineRecording => false;
+
+        public void StartPreview()
+        {
+        }
+
+        public void StopPreview()
+        {
+        }
+
+        public void SwitchCamera()
+        {
+        }
+
+        public void RotatePreview()
+        {
+        }
+
+        public bool StartRecording() => false;
+
+        public Task<string?> StopRecordingAsync() => Task.FromResult<string?>(null);
     }
 #else
-    public class DelayedCameraViewHandler : ViewHandler<DelayedCameraView, object>
+    public class DelayedCameraViewHandler
+        : ViewHandler<DelayedCameraView, object>, IDelayedCameraHandler
     {
         public static readonly IPropertyMapper<DelayedCameraView, DelayedCameraViewHandler> Mapper =
             new PropertyMapper<DelayedCameraView, DelayedCameraViewHandler>(ViewHandler.ViewMapper);
@@ -287,6 +425,31 @@ namespace Delay_Cam.Controls
         }
 
         protected override object CreatePlatformView() => new();
+
+        // Plateforme non prise en charge : implémentation neutre.
+        public bool IsEngineRunning => false;
+
+        public bool IsEngineRecording => false;
+
+        public void StartPreview()
+        {
+        }
+
+        public void StopPreview()
+        {
+        }
+
+        public void SwitchCamera()
+        {
+        }
+
+        public void RotatePreview()
+        {
+        }
+
+        public bool StartRecording() => false;
+
+        public Task<string?> StopRecordingAsync() => Task.FromResult<string?>(null);
     }
 #endif
 }

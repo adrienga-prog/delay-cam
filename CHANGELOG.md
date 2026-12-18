@@ -35,6 +35,33 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.5.0-alpha.1] - 2026-12-18
+
+Travailler l'interface **sur PC**, sans téléphone branché.
+
+### Ajouté
+- **Cible Windows de maquette** (`net10.0-windows10.0.19041.0`) : le même XAML,
+  dans une fenêtre aux proportions du téléphone (412 × 915). L'aperçu caméra y est
+  remplacé par un substitut visuel (`DelayedCameraViewHandler`, bloc `#elif WINDOWS`),
+  le pipeline Camera2/MediaCodec/GL restant Android-only.
+  → Hot Reload XAML instantané sur PC, XAML Live Preview et
+  Arbre visuel/propriétés en direct dans Visual Studio.
+- Configuration de débogage VS Code **`Delay Cam — Windows (maquette)`** (débogueur
+  `coreclr`) + tâche `dotnet: build windows (Debug)`.
+- **README § maquette Windows** : lancement, apports, limites, et le point de
+  vérité sur l'absence d'éditeur visuel pour MAUI (demande close « out of scope »
+  par Microsoft ; alternatives : XAML Live Preview, arbre visuel, extension tierce
+  MAUI Designer en beta).
+
+### Corrigé
+- **Défaut de conception corrigé** : hors Android, `DelayedCameraView` typait son
+  handler en `object`, donc **aucun appel ne compilait** sur iOS/MacCatalyst/Windows
+  (le projet ne pouvait pas être compilé pour une autre cible qu'Android). Un
+  contrat commun `IDelayedCameraHandler` remplace ce cast ; Android l'implémente
+  réellement, Windows/iOS/autres fournissent des implémentations neutres.
+- Version Windows : `ApplicationDisplayVersion` reçoit la forme numérique nue
+  (`0.5.0`), WinUI refusant un suffixe pré-version dans l'identité du paquet.
+
 ## [0.4.4-alpha.1] - 2026-12-18
 
 Outillage : itérer sur l'interface **pendant que l'app tourne**, sans redéploiement.

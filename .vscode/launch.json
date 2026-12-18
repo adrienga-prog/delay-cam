@@ -1,14 +1,16 @@
 {
-    // Débogage F5 d'une application .NET MAUI (Android) dans VS Code.
+    // Débogage F5 d'une application .NET MAUI.
     //
-    // Débogueur utilisé : type "maui", fourni par l'extension
-    //   ms-dotnettools.dotnet-maui (déjà installée) qui s'appuie sur
-    //   ms-dotnettools.csharp / ms-dotnettools.csdevkit pour le moteur .NET.
-    //   Ce n'est PAS le débogueur "coreclr" (réservé au bureau) : le type "maui"
-    //   compile, déploie via adb puis attache le débogueur au processus Android.
+    // Deux configurations :
+    //   • « .NET MAUI — Android (Debug) » : l'application réelle (type "maui",
+    //     fourni par l'extension ms-dotnettools.dotnet-maui) : compile, déploie
+    //     via adb puis attache le débogueur au processus Android.
+    //   • « Delay Cam — Windows (maquette) » : l'interface seule, sur PC, sans
+    //     appareil (l'aperçu caméra est remplacé par un substitut visuel).
+    //     Débogueur "coreclr" : c'est le bon pour un exécutable Windows.
     //
-    // Une seule configuration est déclarée : F5 démarre donc directement,
-    // sans sélecteur de débogueur.
+    // VS Code mémorise la configuration choisie par dossier de travail : F5
+    // relance la dernière utilisée, sans sélecteur.
     "version": "0.2.0",
     "configurations": [
         {
@@ -33,6 +35,22 @@
             // La cible (appareil / émulateur) n'est pas figée : l'extension utilise
             // la cible persistée dans la barre d'état (choix demandé une seule fois).
             // Pour la forcer : "device": "A5RUUT6313004722" (ou "MAUI_Emulator_API_36").
+        },
+        {
+            "name": "Delay Cam — Windows (maquette)",
+            "type": "coreclr",
+            "request": "launch",
+            "program": "${workspaceFolder}/bin/Debug/net10.0-windows10.0.19041.0/win-x64/Delay Cam.exe",
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "dotnet: build windows (Debug)",
+            "console": "internalConsole",
+            "stopAtEntry": false
+
+            // Maquette de l'interface sur PC : fenêtre 412 x 915 (proportions du
+            // téléphone), aperçu caméra remplacé par un substitut visuel
+            // (voir DelayedCameraViewHandler, bloc #elif WINDOWS).
+            // Le Hot Reload XAML s'applique ici aussi : modifier CameraPage.xaml
+            // puis Ctrl+S met la fenêtre à jour en une seconde environ.
         }
     ]
 }

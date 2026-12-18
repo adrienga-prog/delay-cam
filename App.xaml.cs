@@ -11,7 +11,17 @@ namespace Delay_Cam
 
         protected override Window CreateWindow(IActivationState? activationState)
         {
-            return new Window(new AppShell());
+            var window = new Window(new AppShell());
+
+#if WINDOWS
+            // Cible Windows = maquette : on force les proportions d'un téléphone
+            // (HONOR VKJ-NX9 ≈ 412 x 915 dp) pour que la mise en page soit
+            // représentative. Aucun effet sur Android.
+            window.Width = 412;
+            window.Height = 915;
+#endif
+
+            return window;
         }
     }
 }

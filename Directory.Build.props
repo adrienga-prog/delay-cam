@@ -20,8 +20,8 @@
     -->
     <PropertyGroup>
         <AppVersionMajor>0</AppVersionMajor>
-        <AppVersionMinor>4</AppVersionMinor>
-        <AppVersionPatch>4</AppVersionPatch>
+        <AppVersionMinor>5</AppVersionMinor>
+        <AppVersionPatch>0</AppVersionPatch>
         <AppVersionStage>alpha</AppVersionStage>
         <AppVersionStageNumber>1</AppVersionStageNumber>
 

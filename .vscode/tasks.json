@@ -48,6 +48,26 @@
             }
         },
         {
+            "label": "dotnet: build windows (Debug)",
+            "detail": "Compile la maquette Windows (net10.0-windows10.0.19041.0), utilisée par la configuration F5 « Delay Cam — Windows (maquette) ».",
+            "type": "process",
+            "command": "dotnet",
+            "args": [
+                "build",
+                "${workspaceFolder}/Delay Cam.csproj",
+                "-f",
+                "net10.0-windows10.0.19041.0",
+                "-c",
+                "Debug"
+            ],
+            "problemMatcher": "$msCompile",
+            "presentation": {
+                "reveal": "silent",
+                "panel": "shared",
+                "clear": true
+            }
+        },
+        {
             "label": "adb: list devices",
             "detail": "Appareils Android connectés (adb non présent dans le PATH).",
             "type": "process",

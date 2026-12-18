@@ -196,6 +196,47 @@ se fait **à la frappe**. Utile aussi :
    pour le C#.
 
 
+## Voir et modifier l'interface sans téléphone (maquette Windows)
+
+**Il n'existe pas d'éditeur visuel (glisser-déposer) pour .NET MAUI.** Microsoft a
+clos la demande correspondante (« out of scope », nov. 2025) : la direction
+officielle est **XAML Live Preview + Hot Reload**. Et Hot Reload ne dessine rien :
+il applique à l'application en cours d'exécution les modifications **tapées dans le
+XAML**.
+
+Le projet possède donc une **cible Windows de maquette** : même XAML, mêmes styles,
+mêmes contrôles, dans une fenêtre aux proportions du téléphone (**412 × 915**), avec
+un substitut visuel à la place de l'aperçu caméra (`Camera2`/`MediaCodec` = Android
+uniquement).
+
+### Lancer la maquette
+
+- **VS Code** : onglet *Exécuter et déboguer* → choisir
+  **`Delay Cam — Windows (maquette)`** → F5 (tâche de build incluse).
+- **Ligne de commande** :
+  `dotnet build "Delay Cam.csproj" -f net10.0-windows10.0.19041.0`
+  puis `.\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Delay Cam.exe`.
+- **Visual Studio** : sélectionner la cible de build `net10.0-windows…` puis F5.
+
+### Ce que ça change dans le travail sur l'UI
+
+| Besoin | Outil |
+|---|---|
+| changer une couleur, une marge, un texte, une taille | éditer `Views/CameraPage.xaml` + `Ctrl+S` → **Hot Reload** (≈ 1 s) |
+| voir le résultat sans session de debug | **XAML Live Preview** (VS : *Déboguer > Fenêtres > XAML Live Preview*) |
+| cliquer sur un contrôle et changer ses propriétés à la souris | **Arbre visuel en direct** + *Explorateur de propriétés en direct* (VS, pendant le debug) |
+| glisser-déposer avec écriture dans le XAML | extension tierce **MAUI Designer** (beta, gratuite) — rendu Windows |
+
+### Limites de la maquette
+
+- **Aucun aperçu vidéo ni enregistrement** : le pipeline est Android-only, donc
+  *Démarrer* / *Enregistrer* ne produisent rien sur PC (attendu).
+- Rendu légèrement différent d'Android (police, barre de titre Shell, arrondis).
+- Les blocs `#if ANDROID` (rotation d'aperçu, permissions, journaux logcat) ne
+  s'exécutent pas : valider ces points sur le téléphone.
+- Le texte/les couleurs du substitut se règlent dans `Controls/DelayedCameraView.cs`,
+  bloc `#elif WINDOWS`.
+
 ## Cadences d'enregistrement (30 / 60 / 120 / 240 fps)
 
 Deux mécanismes distincts, à ne pas confondre :
