@@ -1,8 +1,10 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using Delay_Cam.Services;
+using Microsoft.Extensions.Logging;
+using Microsoft.Maui.LifecycleEvents;
 using Delay_Cam.Controls;
-using Delay_Cam.Services;
 #if ANDROID
 using Delay_Cam.Platforms.Android;
+using Delay_Cam.Platforms.Android.Camera;
 #endif
 
 namespace Delay_Cam
@@ -32,6 +34,28 @@ namespace Delay_Cam
                     handlers.AddHandler<Shell, CenteredTitleShellRenderer>();
 #endif
                 });
+
+#if ANDROID
+            // Cycle de vie Android : libère la caméra quand l'app n'est plus visible
+            // et la rouvre au retour (Android en révoque l'accès en arrière-plan).
+            builder.ConfigureLifecycleEvents(events =>
+            {
+                events.AddAndroid(android => android
+                    .OnStart(activity => AppLog.Info("Lifecycle", "OnStart (activité visible)"))
+                    .OnResume(activity =>
+                    {
+                        AppLog.Info("Lifecycle", "OnResume (application au premier plan)");
+                        CameraLifecycleBridge.OnAppResumed();
+                    })
+                    .OnPause(activity => AppLog.Info("Lifecycle", "OnPause"))
+                    .OnStop(activity =>
+                    {
+                        AppLog.Info("Lifecycle", "OnStop (application en arrière-plan)");
+                        CameraLifecycleBridge.OnAppStopped();
+                    })
+                    .OnDestroy(activity => AppLog.Info("Lifecycle", "OnDestroy")));
+            });
+#endif
 
 #if DEBUG
             builder.Logging.AddDebug();

@@ -43,6 +43,12 @@ namespace Delay_Cam.Platforms.Android.Camera
         private (int Lower, int Upper)? _aeFpsRange;
         private System.Threading.Timer? _heartbeatTimer;
         private CameraCharacteristics? _characteristics;
+        private volatile bool _shouldBeRunning;
+        private long _startedAtNs;
+        private long _lastFrameAtNs;
+        private int _reopenAttempts;
+        private volatile bool _reopenScheduled;
+        private volatile bool _appInBackground;
 
         public CameraEngine(global::Android.Content.Context context)
         {
@@ -108,6 +114,53 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         public void Start()
         {
+            _shouldBeRunning = true;
+            AppLog.Info("Camera", "Start() demandé (l'aperçu devra rester actif, y compris après une mise en arrière-plan)");
+            StartCore();
+        }
+
+        /// <summary>
+        /// Android révoque l'accès à la caméra d'une application en arrière-plan :
+        /// on libère explicitement le matériel, et on le rouvrira au retour.
+        /// </summary>
+        public void SuspendForBackground()
+        {
+            _appInBackground = true;
+
+            if (!_shouldBeRunning)
+            {
+                AppLog.Debug("Lifecycle", "Mise en arrière-plan : aucune caméra à libérer");
+                return;
+            }
+
+            AppLog.Info("Lifecycle", "Mise en arrière-plan : libération de la caméra (rouverte au retour)");
+            StopCore("mise en arrière-plan");
+        }
+
+        /// <summary>Retour au premier plan : rouvre la caméra si l'aperçu était demandé.</summary>
+        public void ResumeFromBackground()
+        {
+            _appInBackground = false;
+
+            if (!_shouldBeRunning)
+            {
+                AppLog.Debug("Lifecycle", "Retour au premier plan : aperçu non demandé");
+                return;
+            }
+
+            if (_running)
+            {
+                AppLog.Info("Lifecycle", "Retour au premier plan : la caméra tourne déjà");
+                return;
+            }
+
+            AppLog.Info("Lifecycle", "Retour au premier plan : réouverture de la caméra");
+            _reopenAttempts = 0;
+            StartCore();
+        }
+
+        private void StartCore()
+        {
             if (_running) return;
 
             try
@@ -120,13 +173,13 @@ namespace Delay_Cam.Platforms.Android.Camera
                 if (_cameraManager == null)
                 {
                     Raise("Service caméra indisponible");
-                    Stop();
+                    StopCore("service caméra indisponible");
                     return;
                 }
 
                 if (!SelectCamera(out var cameraId, out _))
                 {
-                    Stop();
+                    StopCore("aucune caméra utilisable");
                     return;
                 }
 
@@ -157,6 +210,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                 StartHeartbeat();
 
                 _running = true;
+                _startedAtNs = global::Android.OS.SystemClock.ElapsedRealtimeNanos();
+                Interlocked.Exchange(ref _lastFrameAtNs, 0);
                 _cameraManager.OpenCamera(cameraId, new DeviceCallback(this), _cameraHandler);
 
                 Raise($"Caméra {(IsFrontFacing ? "frontale" : "arrière")} en cours d'ouverture ({_requestedFps} fps)");
@@ -165,7 +220,10 @@ namespace Delay_Cam.Platforms.Android.Camera
             {
                 AppLog.Error("Camera", "Exception au démarrage de la caméra", ex);
                 Raise($"Erreur démarrage caméra : {ex.Message}");
-                Stop();
+
+                // Ne pas perdre l'intention de l'utilisateur : on retentera.
+                StopCore("exception au démarrage");
+                RecoverFromLoss("exception au démarrage");
             }
         }
 
@@ -173,10 +231,100 @@ namespace Delay_Cam.Platforms.Android.Camera
         {
             _heartbeatTimer?.Dispose();
             _heartbeatTimer = new System.Threading.Timer(
-                _ => AppLog.Debug("Heartbeat", Stats.SnapshotAndDescribe()),
+                _ => HeartbeatTick(),
                 null,
                 dueTime: 3000,
                 period: 2000);
+        }
+
+        /// <summary>Battement de diagnostic + chien de garde anti-flux muet.</summary>
+        private void HeartbeatTick()
+        {
+            AppLog.Debug("Heartbeat", Stats.SnapshotAndDescribe());
+
+            if (!_running || !_shouldBeRunning || _stopping) return;
+
+            long last = Interlocked.Read(ref _lastFrameAtNs);
+            long reference = last != 0 ? last : _startedAtNs;
+            if (reference == 0) return;
+
+            long silentMs = (global::Android.OS.SystemClock.ElapsedRealtimeNanos() - reference) / 1_000_000;
+            if (silentMs < 3000) return;
+
+            AppLog.Error("Camera",
+                $"Aucune frame depuis {silentMs} ms alors que la caméra est censée tourner → récupération");
+            RecoverFromLoss($"flux muet ({silentMs} ms)");
+        }
+
+        /// <summary>
+        /// Perte inattendue du matériel (déconnexion système, flux muet, erreur) :
+        /// on arrête proprement puis on retente l'ouverture, sans perdre l'intention
+        /// de l'utilisateur (contrairement à Stop()).
+        /// </summary>
+        private void RecoverFromLoss(string reason)
+        {
+            if (!_shouldBeRunning)
+            {
+                AppLog.Info("Camera", $"Perte caméra ({reason}) : pas de réouverture (aperçu non demandé)");
+                return;
+            }
+
+            if (_appInBackground)
+            {
+                AppLog.Info("Camera",
+                    $"Perte caméra ({reason}) pendant que l'application est en arrière-plan : " +
+                    "réouverture différée au retour au premier plan");
+                return;
+            }
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                if (!_shouldBeRunning || _appInBackground) return;
+
+                StopCore(reason);
+                ScheduleReopen(reason);
+            });
+        }
+
+        private void ScheduleReopen(string reason)
+        {
+            if (!_shouldBeRunning || _reopenScheduled) return;
+
+            if (_appInBackground)
+            {
+                AppLog.Info("Camera", $"Réouverture différée : application en arrière-plan ({reason})");
+                return;
+            }
+
+            int attempt = ++_reopenAttempts;
+            if (attempt > 5)
+            {
+                AppLog.Error("Camera", $"Réouverture abandonnée après {attempt - 1} tentatives ({reason})");
+                Raise("Caméra indisponible — relancez l'application");
+                return;
+            }
+
+            int delayMs = attempt switch
+            {
+                1 => 400,
+                2 => 1200,
+                3 => 2500,
+                _ => 4000
+            };
+
+            _reopenScheduled = true;
+            AppLog.Info("Camera",
+                $"Réouverture dans {delayMs} ms (tentative {attempt}/5, cause : {reason})");
+
+            _ = Task.Delay(delayMs).ContinueWith(_ => MainThread.BeginInvokeOnMainThread(() =>
+            {
+                _reopenScheduled = false;
+
+                if (!_shouldBeRunning || _running) return;
+
+                AppLog.Info("Camera", $"Tentative de réouverture {attempt}/5");
+                StartCore();
+            }));
         }
 
         private void StopHeartbeat()
@@ -295,9 +443,21 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         public void Stop()
         {
-            if (_stopping) return;
+            _shouldBeRunning = false;
+            AppLog.Info("Camera", "Stop() demandé (l'aperçu ne doit plus être actif)");
+            StopCore("arrêt demandé");
+        }
 
-            AppLog.Info("Camera", "Arrêt de la caméra demandé");
+        /// <summary>Fermeture effective du matériel, sans changer l'intention.</summary>
+        private void StopCore(string reason)
+        {
+            if (_stopping)
+            {
+                AppLog.Debug("Camera", $"StopCore ignoré (arrêt déjà en cours), raison : {reason}");
+                return;
+            }
+
+            AppLog.Info("Camera", $"Fermeture de la caméra ({reason})");
             _running = false;
             _stopping = true;
 
@@ -332,9 +492,12 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             _ring.Clear();
             _stopping = false;
+            _startedAtNs = 0;
+            Interlocked.Exchange(ref _lastFrameAtNs, 0);
+            _previewStarted = false;
 
             Stats.SetRingCount(0);
-            AppLog.Info("Camera", "Caméra libérée (session, device et ImageReader fermés)");
+            AppLog.Info("Camera", $"Caméra libérée ({reason}) — intention de démarrage conservée : {_shouldBeRunning}");
         }
 
         private bool SelectCamera(out string cameraId, out CameraCharacteristics characteristics)
@@ -399,9 +562,19 @@ namespace Delay_Cam.Platforms.Android.Camera
             CreateSession();
         }
 
-        private void OnCameraReleased()
+        private void OnCameraDisconnected()
         {
-            AppLog.Info("Camera", "Caméra fermée (callback OnClosed/OnDisconnected)");
+            AppLog.Warn("Camera",
+                "Caméra déconnectée par le système (arrière-plan, autre application, verrouillage…)");
+            _running = false;
+            _session = null;
+            _device = null;
+            RecoverFromLoss("déconnexion système");
+        }
+
+        private void OnCameraClosed()
+        {
+            AppLog.Debug("Camera", "Callback OnClosed — matériel libéré");
             _device = null;
             _session = null;
         }
@@ -418,10 +591,13 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _ => $"Erreur caméra : {error}"
             };
 
-            AppLog.Error("Camera", message);
+            AppLog.Error("Camera", $"{message} (code {error})");
             Raise(message);
 
             _running = false;
+            _session = null;
+            _device = null;
+            RecoverFromLoss($"erreur caméra {error}");
         }
 
         private void CreateSession()
@@ -572,6 +748,9 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 _framesReceived++;
                 Stats.Captured();
+                Interlocked.Exchange(
+                    ref _lastFrameAtNs,
+                    global::Android.OS.SystemClock.ElapsedRealtimeNanos());
                 TrackCaptureRate(timestampNs);
 
                 // 1) Buffer de délai (aperçu 640×360, cadencé à PreviewStoreFps)
@@ -597,6 +776,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                         if (!_previewStarted)
                         {
                             _previewStarted = true;
+                            _reopenAttempts = 0;
                             AppLog.Info("Camera",
                                 $"Première frame exploitable : {frameInfo} " +
                                 $"→ buffer {DelayCamSettings.PreviewWidth}x{DelayCamSettings.PreviewHeight}");
@@ -735,7 +915,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             public override void OnDisconnected(CameraDevice camera)
             {
                 try { camera.Close(); } catch { }
-                engine.OnCameraReleased();
+                engine.OnCameraDisconnected();
             }
 
             public override void OnError(
@@ -746,7 +926,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                 engine.OnCameraError(error);
             }
 
-            public override void OnClosed(CameraDevice camera) => engine.OnCameraReleased();
+            public override void OnClosed(CameraDevice camera) => engine.OnCameraClosed();
         }
 
         private sealed class SessionCallback(CameraEngine engine) : CameraCaptureSession.StateCallback

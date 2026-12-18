@@ -155,6 +155,31 @@ Lecture rapide d'un écran noir, dans l'ordre :
 5. `GL … Attibut de shader introuvable` ou `Erreur OpenGL` → problème de shader/contexte.
 6. `sansFrame>0` alors que `ring>0` → sélection de frame/délai incohérent.
 
+### La caméra ne repart pas au retour d'arrière-plan
+
+Android **révoque l'accès à la caméra** dès que l'application n'est plus visible.
+Le moteur libère donc la caméra sur `OnStop` et la rouvre sur `OnResume`. Dans le
+journal, la séquence attendue est :
+
+```
+[Lifecycle] OnStop (application en arrière-plan)
+[Camera]    Fermeture de la caméra (mise en arrière-plan) — intention conservée : True
+[Lifecycle] OnResume (application au premier plan)
+[Lifecycle] Retour au premier plan : réouverture de la caméra
+[Camera]    Caméra ouverte → création de la session de capture
+[Camera]    Première frame exploitable : …
+```
+
+Si la réouverture échoue, le journal donne la raison exacte :
+
+| Ligne | Signification |
+|---|---|
+| `Perte caméra (…) : pas de réouverture (aperçu non demandé)` | l'app avait été arrêtée volontairement (bouton) |
+| `Réouverture dans … ms (tentative n/5, cause : …)` | reprise en cours après incident |
+| `Réouverture abandonnée après 5 tentatives` | caméra occupée par une autre app / matériel indisponible |
+| `Aucune frame depuis … ms … → récupération` | flux muet détecté par le watchdog |
+
+
 ## Prérequis
 
 - .NET SDK **10.0.405** (voir `global.json`) + workload `maui` / `android`

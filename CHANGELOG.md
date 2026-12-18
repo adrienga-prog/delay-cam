@@ -35,6 +35,42 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.3.3-alpha.1] - 2026-12-18
+
+Caméra qui ne repartait pas après un passage en arrière-plan.
+
+### Corrigé
+- **Aperçu noir au retour d'arrière-plan** : Android révoque l'accès caméra des
+  applications non visibles. Le moteur recevait `OnDisconnected`, fermait le device
+  et ne rouvrait jamais : il fallait tuer l'app pour retrouver la caméra.
+  Désormais la caméra est **libérée explicitement sur `OnStop`** et **rouverte sur
+  `OnResume`** (cycle de vie Android relié via `ConfigureLifecycleEvents`).
+- `OnDisconnected` / `OnError` / exception de démarrage déclenchent une
+  **récupération automatique** : jusqu'à 5 tentatives avec backoff
+  (400/1200/2500/4000 ms), compteur remis à zéro dès qu'une frame arrive.
+
+### Ajouté
+- Séparation **intention / état** : `Start()`/`Stop()` pilotent `_shouldBeRunning`,
+  `StopCore(reason)` ferme le matériel sans perdre l'intention de l'utilisateur.
+- **Watchdog** dans le heartbeat : aucune frame pendant > 3 s alors que la caméra
+  est censée tourner → `ERROR` dans le journal + récupération (couvre les appareils
+  qui n'émettent pas de callback de déconnexion).
+- Aucune tentative de réouverture tant que l'application est en arrière-plan
+  (`_appInBackground`) : la réouverture est différée au retour, pas de boucle d'échecs.
+- Journalisation du **cycle de vie** (`[Lifecycle]`) : OnStart / OnResume / OnPause /
+  OnStop / OnDestroy, suspension et reprise du moteur, avec l'état interne
+  (intention, running, device).
+
+### État de la vérification
+- Compilation : 0 erreur, 0 avertissement ✅
+- **Test arrière-plan → retour non terminé** : le téléphone s'est déconnecté du port
+  USB pendant la manipulation (`adb: protocol fault … connection reset`). À rejouer :
+  lancer l'app (F5), attendre l'aperçu, touche Accueil, attendre ≥ 30 s (écran
+  verrouillé de préférence), revenir dans l'app, puis vérifier dans le journal la
+  séquence `[Lifecycle] OnStop` → `Fermeture de la caméra (mise en arrière-plan)` →
+  `[Lifecycle] OnResume` → `Retour au premier plan : réouverture` →
+  `Première frame exploitable`.
+
 ## [0.3.2-alpha.1] - 2026-12-18
 
 Correctif de l'écran noir + outillage de débogage VS Code.

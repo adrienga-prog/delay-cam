@@ -146,6 +146,8 @@ namespace Delay_Cam.Controls
             _engine.StatusChanged += OnEngineStatusChanged;
             _engine.PreviewReady += OnEnginePreviewReady;
 
+            CameraLifecycleBridge.Attach(_engine);
+
             ApplyProperties();
 
             platformView.Engine = _engine;
@@ -158,6 +160,7 @@ namespace Delay_Cam.Controls
 
             if (_engine != null)
             {
+                CameraLifecycleBridge.Detach(_engine);
                 _engine.StatusChanged -= OnEngineStatusChanged;
                 _engine.PreviewReady -= OnEnginePreviewReady;
                 _engine.Dispose();
