@@ -18,6 +18,32 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.0-beta.1] - 2026-12-18
+
+Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule caméra :
+`versionCode` **1000**.
+
+### Corrigé — la bascule caméra passait par les objectifs arrière
+- `ToggleCamera()` parcourait la liste des ID de caméra : sur un téléphone à trois
+  objectifs arrière (Huawei Pura 80 testé), un appui passait d'un objectif à l'autre
+  avant d'atteindre la frontale. La bascule raisonne désormais par **face**
+  (`LensFacing`) : arrière ↔ frontale, et côté arrière la **caméra logique** (celle qui
+  regroupe les capteurs) est privilégiée — c'est elle qui sait changer d'objectif.
+
+### Ajouté — zoom avec changement d'objectif automatique
+- Nouveau curseur **Zoom** dans le panneau de contrôle, borné à la plage réelle du
+  capteur actif (`MinZoom`/`MaxZoom` exposés par le moteur), grisé si le capteur n'expose
+  aucun zoom.
+- Le facteur est appliqué par **`CONTROL_ZOOM_RATIO`** (API 30+) — repli
+  `SCALER_CROP_REGION` sinon — **sans recréer le pipeline** : seule la requête répétée
+  est réémise (`SetZoom` → `StartRepeating`), donc aucun à-coup d'aperçu.
+- Sur une caméra logique (plusieurs objectifs), c'est le service caméra qui choisit
+  l'ultra grand-angle / grand-angle / téléobjectif selon le facteur, comme l'application
+  photo native. Relevé sur le HONOR de test : plage **1,0–8,0× en mode `zoomRatio`**.
+- `ReadZoomCapabilities` relit la plage à chaque changement de caméra ; le curseur repart
+  de 1× après une bascule (chaque capteur ayant sa propre plage).
+- Zoom ignoré en mode haute cadence (session contrainte) — journalisé.
+
 ## [0.9.1-beta.1] - 2026-12-18
 
 Correctif post-release : `versionCode` **901** — le **900** est déjà importé dans Play, son

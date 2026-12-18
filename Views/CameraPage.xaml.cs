@@ -49,6 +49,7 @@ namespace Delay_Cam.Views
             CameraView.CaptureFpsAdjusted += OnCaptureFpsAdjusted;
 
             ApplyMaxDelay();
+            ApplyZoomRange();
         }
 
         private void ApplyMaxDelay()
@@ -63,6 +64,39 @@ namespace Delay_Cam.Views
 
             _delaySeconds = (int)Math.Round(DelaySlider.Value);
             DelayLabel.Text = $"{_delaySeconds}s";
+        }
+
+        /// <summary>
+        /// Borne le curseur de zoom à ce que la caméra active expose. Sur une caméra
+        /// logique (plusieurs objectifs arrière), le facteur pilote le changement
+        /// d'objectif : c'est le système qui choisit l'ultra grand-angle, le grand-angle
+        /// ou le téléobjectif, comme l'application photo native.
+        /// </summary>
+        private void ApplyZoomRange()
+        {
+            float max = Math.Max(1f, CameraView.MaxZoom);
+            float min = Math.Clamp(CameraView.MinZoom, 0.5f, max);
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                if (ZoomSlider.Value > max) ZoomSlider.Value = max;
+
+                ZoomSlider.Minimum = min;
+                ZoomSlider.Maximum = max;
+                ZoomSlider.Value = Math.Clamp(1.0, min, max);
+                ZoomSlider.IsEnabled = max > 1.001f;
+                ZoomSlider.Opacity = max > 1.001f ? 1.0 : 0.45;
+                ZoomLabel.Text = $"{ZoomSlider.Value:0.0}×";
+            });
+        }
+
+        private void OnZoomChanged(object? sender, ValueChangedEventArgs e)
+        {
+            float zoom = (float)Math.Round(e.NewValue, 2);
+
+            MainThread.BeginInvokeOnMainThread(() => ZoomLabel.Text = $"{zoom:0.0}×");
+
+            CameraView.SetZoom(zoom);
         }
 
         protected override async void OnAppearing()
@@ -188,6 +222,7 @@ namespace Delay_Cam.Views
             // donc le menu FPS et l'avertissement doivent être rafraîchis.
             UpdateFpsWarning();
             UpdateFpsPopupSelection();
+            ApplyZoomRange();
         }
 
         /// <summary>
@@ -273,6 +308,15 @@ namespace Delay_Cam.Views
         {
             LogService.Info("CameraPage", "Bascule caméra demandée");
             CameraView.SwitchCamera();
+
+            // Chaque capteur a sa propre plage de zoom : le curseur repart de 1× (le
+            // moteur réinitialise aussi son facteur). La plage exacte sera rafraîchie par
+            // CameraCapabilitiesChanged.
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                ZoomSlider.Value = 1;
+                ZoomLabel.Text = $"1,0×";
+            });
         }
 
         /// <summary>

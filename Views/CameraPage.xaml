@@ -214,7 +214,7 @@
         <Grid x:Name="ControlPanel"
               Grid.Row="1"
               Padding="15,18,15,40"
-              RowDefinitions="Auto,Auto,Auto"
+              RowDefinitions="Auto,Auto,Auto,Auto"
               ColumnDefinitions="*,*,*,*,*"
               BackgroundColor="#455A64"
               ColumnSpacing="8"
@@ -264,8 +264,48 @@
                        HorizontalTextAlignment="Center" />
             </Grid>
 
-            <!-- Ligne 2: Boutons ronds d'action -->
-            <VerticalStackLayout Grid.Row="1"
+            <!--
+                Ligne 2 : zoom. Aucun objectif n'est sélectionné à la main : on donne un
+                facteur au système, qui bascule d'objectif optique comme l'app photo native
+                quand la caméra est une caméra « logique » (plusieurs capteurs).
+            -->
+            <Grid Grid.Row="1"
+                  Grid.Column="0"
+                  Grid.ColumnSpan="5"
+                  ColumnDefinitions="Auto,*,Auto"
+                  ColumnSpacing="8"
+                  Margin="0,0,0,40">
+
+                <Label Text="Zoom:"
+                       Grid.Column="0"
+                       FontSize="14"
+                       FontAttributes="Bold"
+                       TextColor="White"
+                       VerticalOptions="Center" />
+
+                <Slider x:Name="ZoomSlider"
+                        Grid.Column="1"
+                        Minimum="1"
+                        Maximum="1"
+                        Value="1"
+                        ValueChanged="OnZoomChanged"
+                        MinimumTrackColor="White"
+                        MaximumTrackColor="#90A4AE"
+                        ThumbColor="White"
+                        VerticalOptions="Center" />
+
+                <Label x:Name="ZoomLabel"
+                       Grid.Column="2"
+                       Text="1,0×"
+                       FontSize="16"
+                       FontAttributes="Bold"
+                       TextColor="White"
+                       VerticalOptions="Center"
+                       HorizontalTextAlignment="Center" />
+            </Grid>
+
+            <!-- Ligne 3 : Boutons ronds d'action -->
+            <VerticalStackLayout Grid.Row="2"
                                 Grid.Column="0"
                                 Grid.ColumnSpan="5"
                                 HorizontalOptions="Center"
@@ -400,7 +440,7 @@
 
             <!-- Picker FPS caché (utilisé par code-behind) -->
             <Picker x:Name="FpsPicker"
-                    Grid.Row="2"
+                    Grid.Row="3"
                     Grid.Column="0"
                     Grid.ColumnSpan="5"
                     IsVisible="False"

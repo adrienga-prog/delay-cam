@@ -107,6 +107,11 @@ namespace Delay_Cam.Platforms.Android.Camera
         private byte[] _planeScratch = [];
         private string? _cameraId;
         private string? _preferredCameraId;
+        private float _zoomRatio = 1f;
+        private float _minZoom = 1f;
+        private float _maxZoom = 1f;
+        private bool _useZoomRatio;
+        private global::Android.Util.Size? _activeArraySize;
         private readonly List<(int Width, int Height, int FpsMin, int FpsMax)> _highSpeedConfigs = new();
 
         /// <summary>Plages AE (cadence « normale ») exposées par la caméra active.</summary>
@@ -328,7 +333,12 @@ namespace Delay_Cam.Platforms.Android.Camera
         }
 
         /// <summary>
-        /// Bascule vers la caméra suivante exposée par le système (frontale ↔ dorsale).
+        /// Bascule entre le **groupe arrière et la caméra frontale**.
+        ///
+        /// Elle ne parcourt plus la liste des ID : sur un téléphone à trois objectifs
+        /// arrière, chaque objectif est un ID distinct et l'ancienne version passait de
+        /// l'un à l'autre avant d'atteindre la frontale. Les objectifs arrière sont ici
+        /// considérés comme **un seul appareil** (zoom optique), pas comme des caméras.
         /// </summary>
         public void ToggleCamera()
         {
@@ -340,16 +350,46 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
 
             var ids = manager.GetCameraIdList();
-            if (ids == null || ids.Length < 2)
+            if (ids == null || ids.Length == 0)
             {
-                ReportStatus("Une seule caméra disponible sur cet appareil");
+                ReportStatus("Aucune caméra disponible sur cet appareil");
                 return;
             }
 
-            int index = Array.IndexOf(ids, _cameraId ?? string.Empty);
-            string next = ids[(index + 1 + ids.Length) % ids.Length];
+            var rear = new List<string>();
+            var front = new List<string>();
 
-            AppLog.Info("Camera", $"Bascule caméra demandée : {_cameraId ?? "?"} → {next}");
+            foreach (var id in ids)
+            {
+                var characteristics = manager.GetCameraCharacteristics(id);
+                if (characteristics == null) continue;
+
+                var facing = (characteristics.Get(CameraCharacteristics.LensFacing) as Java.Lang.Integer)?.IntValue();
+                if (facing == (int)LensFacing.Front) front.Add(id);
+                else rear.Add(id);
+            }
+
+            bool wantFront = !IsFrontFacing;
+            var pool = wantFront ? front : rear;
+
+            if (pool.Count == 0)
+            {
+                ReportStatus(wantFront ? "Aucune caméra frontale" : "Aucune caméra arrière");
+                return;
+            }
+
+            // Côté arrière : privilégier la caméra LOGIQUE (multi-capteurs), c'est elle qui
+            // gère le changement d'objectif quand on zoome, comme l'application photo.
+            string next = pool[0];
+            if (!wantFront)
+            {
+                var logical = pool.FirstOrDefault(id => IsLogicalMultiCamera(manager, id));
+                if (logical != null) next = logical;
+            }
+
+            AppLog.Info("Camera",
+                $"Bascule caméra : {(_cameraId ?? "?")} ({(IsFrontFacing ? "frontale" : "arrière")}) " +
+                $"→ {next} ({(wantFront ? "frontale" : "arrière")})");
 
             _preferredCameraId = next;
             _highSpeedUnsupported = false;
@@ -362,6 +402,61 @@ namespace Delay_Cam.Platforms.Android.Camera
             {
                 StartCore();
             }
+        }
+
+        /// <summary>
+        /// La caméra est-elle une caméra « logique » regroupant plusieurs capteurs ?
+        /// On se base sur `PhysicalCameraIds`, renseigné uniquement pour les caméras
+        /// logiques (API 28+) — l'API des capacités renvoie un `Java.Lang.Object` peu
+        /// pratique à convertir dans le binding .NET.
+        /// </summary>
+        private bool IsLogicalMultiCamera(CameraManager manager, string cameraId)
+        {
+            try
+            {
+                if (!OperatingSystem.IsAndroidVersionAtLeast(28)) return false;
+
+                var characteristics = manager.GetCameraCharacteristics(cameraId);
+                var physicalIds = characteristics?.PhysicalCameraIds;
+
+                return physicalIds != null && physicalIds.Count > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Plage de zoom réellement exposée par la caméra retenue.</summary>
+        public float MinZoom => _minZoom;
+
+        public float MaxZoom => _maxZoom;
+
+        public float CurrentZoom => _zoomRatio;
+
+        /// <summary>
+        /// Applique un facteur de zoom. Le pipeline n'est pas recréé : seule la requête
+        /// répétée est réémise. Sur une caméra logique (plusieurs objectifs), c'est le
+        /// service caméra qui change d'objectif selon le facteur — comportement de
+        /// l'application photo native.
+        /// </summary>
+        public void SetZoom(float ratio)
+        {
+            float clamped = Math.Clamp(ratio, _minZoom, Math.Max(_minZoom, _maxZoom));
+
+            if (Math.Abs(clamped - _zoomRatio) < 0.01f) return;
+
+            if (_highSpeed)
+            {
+                AppLog.Warn("Camera", "Zoom ignoré en mode haute cadence (session contrainte)");
+                return;
+            }
+
+            _zoomRatio = clamped;
+            AppLog.Info("Camera",
+                $"Zoom : {clamped:0.0}× (plage {_minZoom:0.0}-{_maxZoom:0.0}×)");
+
+            if (_running) StartRepeating();
         }
 
         /// <summary>Recrée entièrement le pipeline (nouvelle ImageReader + nouvelle session).</summary>
@@ -1222,6 +1317,9 @@ namespace Delay_Cam.Platforms.Android.Camera
             SensorOrientation = orientation?.IntValue() ?? 90;
             _characteristics = characteristics;
 
+            // Zoom : plage propre au capteur retenu (et remise à 1× en cas de changement).
+            ReadZoomCapabilities(characteristics, cameraChanged);
+
             AppLog.Info("Camera",
                 $"Caméra retenue : id={cameraId}, " +
                 $"face={(IsFrontFacing ? "frontale" : "arrière")}, " +
@@ -1233,6 +1331,87 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
 
             return true;
+        }
+
+        /// <summary>Relit les capacités de zoom du capteur retenu et recadre le facteur courant.</summary>
+        private void ReadZoomCapabilities(CameraCharacteristics characteristics, bool cameraChanged)
+        {
+            _useZoomRatio = false;
+            _minZoom = 1f;
+            _maxZoom = 1f;
+            _activeArraySize = null;
+
+            try
+            {
+                _activeArraySize = characteristics.Get(CameraCharacteristics.SensorInfoActiveArraySize)
+                    as global::Android.Util.Size;
+
+                if (OperatingSystem.IsAndroidVersionAtLeast(30))
+                {
+                    var range = characteristics.Get(CameraCharacteristics.ControlZoomRatioRange)
+                        as global::Android.Util.Range;
+
+                    if (range?.Lower is Java.Lang.Float lower && range.Upper is Java.Lang.Float upper)
+                    {
+                        _useZoomRatio = true;
+                        _minZoom = Math.Max(0.1f, lower.FloatValue());
+                        _maxZoom = Math.Max(_minZoom, upper.FloatValue());
+                    }
+                }
+
+                if (!_useZoomRatio)
+                {
+                    var max = characteristics.Get(CameraCharacteristics.ScalerAvailableMaxDigitalZoom)
+                        as Java.Lang.Float;
+                    _maxZoom = Math.Max(1f, max?.FloatValue() ?? 1f);
+                }
+
+                AppLog.Info("Camera",
+                    $"Zoom : plage {_minZoom:0.0}-{_maxZoom:0.0}× " +
+                    (_useZoomRatio ? "(zoomRatio, caméra logique)" : "(recadrage capteur)"));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Camera", $"Capacités de zoom illisibles : {ex.Message}");
+            }
+
+            if (cameraChanged) _zoomRatio = 1f;
+            _zoomRatio = Math.Clamp(_zoomRatio, _minZoom, Math.Max(_minZoom, _maxZoom));
+        }
+
+        /// <summary>Applique le zoom courant à une requête de capture.</summary>
+        private void ApplyZoom(CaptureRequest.Builder request)
+        {
+            try
+            {
+                if (_zoomRatio <= 1.001f && _minZoom >= 1f) return;
+
+                if (_useZoomRatio)
+                {
+                    request.Set(CaptureRequest.ControlZoomRatio!, Java.Lang.Float.ValueOf(_zoomRatio));
+                    return;
+                }
+
+                var size = _activeArraySize;
+                if (size == null || size.Width <= 0 || size.Height <= 0) return;
+
+                float width = size.Width / _zoomRatio;
+                float height = size.Height / _zoomRatio;
+                int centerX = size.Width / 2;
+                int centerY = size.Height / 2;
+
+                var crop = new global::Android.Graphics.Rect(
+                    (int)(centerX - (width / 2)),
+                    (int)(centerY - (height / 2)),
+                    (int)(centerX + (width / 2)),
+                    (int)(centerY + (height / 2)));
+
+                request.Set(CaptureRequest.ScalerCropRegion!, crop);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Camera", $"Application du zoom impossible : {ex.Message}");
+            }
         }
 
         /// <summary>La caméra expose-t-elle une configuration haute cadence couvrant fps ?</summary>
@@ -1436,6 +1615,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                             Java.Lang.Integer.ValueOf(range.Lower),
                             Java.Lang.Integer.ValueOf(range.Upper)));
                 }
+
+                ApplyZoom(request);
 
                 session.SetRepeatingRequest(request.Build()!, null, _cameraHandler);
 

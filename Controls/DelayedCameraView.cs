@@ -42,6 +42,15 @@ namespace Delay_Cam.Controls
         /// <summary>Cadence maximale réellement tenue par la caméra active (0 = inconnue).</summary>
         int MaxSupportedFps { get; }
 
+        /// <summary>Facteur de zoom minimal exposé par la caméra active (1 par défaut).</summary>
+        float MinZoom { get; }
+
+        /// <summary>Facteur de zoom maximal exposé par la caméra active (1 si inconnu).</summary>
+        float MaxZoom { get; }
+
+        /// <summary>Applique un facteur de zoom (changement d'objectif géré par le système).</summary>
+        void SetZoom(float ratio);
+
         /// <summary>Impose la correction d'orientation de l'aperçu (0/90/180/270).</summary>
         void SetPreviewRotation(int degrees);
     }
@@ -91,6 +100,14 @@ namespace Delay_Cam.Controls
 
         /// <summary>Cadence maximale réellement tenue par la caméra active (0 = inconnue).</summary>
         public int MaxSupportedFps => NativeHandler?.MaxSupportedFps ?? 0;
+
+        /// <summary>Plage de zoom de la caméra active (1-1 si le zoom n'est pas exposé).</summary>
+        public float MinZoom => NativeHandler?.MinZoom ?? 1f;
+
+        public float MaxZoom => NativeHandler?.MaxZoom ?? 1f;
+
+        /// <summary>Applique un facteur de zoom (le système change d'objectif si besoin).</summary>
+        public void SetZoom(float ratio) => NativeHandler?.SetZoom(ratio);
 
         /// <summary>Émis quand les capacités de la caméra active ont été (re)lues.</summary>
         public event EventHandler? CameraCapabilitiesChanged;
@@ -177,6 +194,12 @@ namespace Delay_Cam.Controls
         public bool IsEngineRecording => _engine?.IsRecording == true;
 
         public int MaxSupportedFps => _engine?.MaxSupportedFps ?? 0;
+
+        public float MinZoom => _engine?.MinZoom ?? 1f;
+
+        public float MaxZoom => _engine?.MaxZoom ?? 1f;
+
+        public void SetZoom(float ratio) => _engine?.SetZoom(ratio);
 
         protected override GlDelayPreviewView CreatePlatformView() => new(Context);
 
@@ -360,6 +383,12 @@ namespace Delay_Cam.Controls
 
         public int MaxSupportedFps => 0;
 
+        public float MinZoom => 1f;
+
+        public float MaxZoom => 1f;
+
+        public void SetZoom(float ratio) { }
+
         public void SetPreviewRotation(int degrees)
         {
         }
@@ -452,6 +481,12 @@ namespace Delay_Cam.Controls
 
         public int MaxSupportedFps => 0;
 
+        public float MinZoom => 1f;
+
+        public float MaxZoom => 1f;
+
+        public void SetZoom(float ratio) { }
+
         public void SetPreviewRotation(int degrees)
         {
         }
@@ -495,6 +530,12 @@ namespace Delay_Cam.Controls
         public bool IsEngineRunning => false;
 
         public int MaxSupportedFps => 0;
+
+        public float MinZoom => 1f;
+
+        public float MaxZoom => 1f;
+
+        public void SetZoom(float ratio) { }
 
         public void SetPreviewRotation(int degrees)
         {
