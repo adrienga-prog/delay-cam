@@ -239,6 +239,43 @@ pas. Le substitut se règle dans `Controls/DelayedCameraView.cs`, bloc `#elif WI
 La fenêtre qui « disparaît » est une fermeture normale (fin de la tâche de debug,
 ou rebuild réécrivant l'exécutable) : la relancer par la tâche ou F5.
 
+## Adaptativité — règles de code pour des milliers de modèles
+
+Aucun constructeur n'expose les mêmes capteurs, les mêmes tailles ni les mêmes cadences.
+Tout ce qui dépend du matériel doit être **négocié**, jamais supposé. Règles appliquées :
+
+| Élément | Règle | Repli si absent |
+|---|---|---|
+| Résolution de capture | `getOutputSizes(YUV_420_888)` : dimensions paires, surface ≤ 1080p, **plus petite taille ≥ 720p** (`ChooseCaptureSize`) | plus grande taille exposée, puis 1280×720 |
+| Haute cadence | `getHighSpeedVideoSizes` + `getHighSpeedVideoFpsRangesFor(taille)` ; la SessionTexture d'aperçu **et** la surface d'encodage prennent cette taille | mode normal + message explicite (`FallbackFromHighSpeed`) |
+| Taille d'encodage | interrogation `MediaCodec` (types réellement exposés, `GetSupportedFrameRatesFor`) | 1280×720, puis 640×360 |
+| Plage AE / cadence | `CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES` de la caméra active | cadence par défaut, ajustée et signalée |
+| Zoom | `CONTROL_ZOOM_RATIO` (API 30+) sinon `SCALER_CROP_REGION` ; plage lue par capteur | curseur grisé |
+| Caméra | bascule par **face** (`LensFacing`), caméra **logique** privilégiée côté arrière (`PhysicalCameraIds`) | première caméra de la face |
+| Orientation | `SENSOR_ORIENTATION` + rotation d'écran, correction par capteur persistée (Diagnostic) | 0° |
+| Stockage | `MediaStore` (`relative_path = DCIM/Camera`, `is_pending`) | — (aucune écriture en chemin direct) |
+| Insets / barre système | `WindowInsetsCompat` → marge basse du panneau | 20 dp |
+| Largeur d'écran | boutons en `FlexLayout` `Fill` + `SpaceEvenly`, popups en `MaximumWidthRequest` | — |
+
+### Ce qui reste volontairement fixe
+- 640×360 pour le buffer de délai (mémoire maîtrisée : ~150 Mo pour 15 s) ;
+- 30 fps de cadence de lecture du fichier (ralenti obtenu par répétition d'images) ;
+- portrait verrouillé (l'interface est dessinée pour une fenêtre haute) ;
+- 1280×720 comme **cible** de capture : c'est un objectif, pas une exigence.
+
+### Vérifier sur un nouvel appareil
+Au démarrage, le journal (`Diagnostic` → partager) contient tout ce qui a été négocié :
+
+```
+Taille de capture retenue : 1280x720 (cible 1280x720, 33 tailles YUV disponibles)
+Zoom : plage 1,0-8,0× (zoomRatio, caméra logique)
+Haute cadence : 1280x720 [30-240] fps
+Mode capture HAUTE CADENCE : 1920x1080, plage [240-240]
+```
+
+Si une ligne manque ou affiche un repli, c'est la première chose à regarder avant de
+soupçonner l'application.
+
 ## Notes d'environnement
 
 - Le projet vit dans un dossier synchronisé **OneDrive** : `obj` est redirigé vers

@@ -308,12 +308,12 @@
             <VerticalStackLayout Grid.Row="2"
                                 Grid.Column="0"
                                 Grid.ColumnSpan="5"
-                                HorizontalOptions="Center"
+                                HorizontalOptions="Fill"
                                 Spacing="0">
                 <FlexLayout Direction="Row"
                            JustifyContent="SpaceEvenly"
                            AlignItems="Center"
-                           WidthRequest="380">
+                           HorizontalOptions="Fill">
 
                     <!-- Bouton Démarrer/Arrêter -->
                     <VerticalStackLayout Spacing="0">
@@ -479,7 +479,8 @@
             <Border Grid.Row="0"
                     HorizontalOptions="Center"
                     VerticalOptions="Center"
-                    WidthRequest="280"
+                    MaximumWidthRequest="280"
+                    Margin="24,0"
                     BackgroundColor="#E6FFFFFF"
                     StrokeThickness="0"
                     Padding="28,32,28,24">
@@ -630,7 +631,8 @@
                     Grid.Row="0"
                     HorizontalOptions="Center"
                     VerticalOptions="Center"
-                    WidthRequest="300"
+                    MaximumWidthRequest="300"
+                    Margin="24,0"
                     BackgroundColor="#E6FFFFFF"
                     StrokeThickness="0"
                     Padding="24,26,24,22">

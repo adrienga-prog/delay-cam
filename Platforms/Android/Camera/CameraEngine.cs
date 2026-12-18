@@ -797,8 +797,20 @@ namespace Delay_Cam.Platforms.Android.Camera
         {
             _highSpeed = false;
             _highSpeedFpsRange = null;
-            _captureWidth = DelayCamSettings.CaptureWidth;
-            _captureHeight = DelayCamSettings.CaptureHeight;
+
+            // Résolution de capture : **négociée avec le HAL** (aucune taille en dur).
+            // Un 1280x720 imposé échoue sur les modèles qui n'exposent pas cette taille en
+            // YUV_420_888 (l'ImageReader ne peut alors pas être créé).
+            if (_characteristics != null)
+            {
+                (_captureWidth, _captureHeight) = ChooseCaptureSize(_characteristics);
+            }
+            else
+            {
+                _captureWidth = DelayCamSettings.CaptureWidth;
+                _captureHeight = DelayCamSettings.CaptureHeight;
+            }
+
             _encodeWidth = _captureWidth;
             _encodeHeight = _captureHeight;
 
@@ -850,6 +862,70 @@ namespace Delay_Cam.Platforms.Android.Camera
             AppLog.Info("Camera",
                 $"Mode capture HAUTE CADENCE : {_captureWidth}x{_captureHeight}, " +
                 $"plage [{best.FpsMin}-{best.FpsMax}] pour une demande de {_requestedFps} fps");
+        }
+
+        /// <summary>
+        /// Choisit la résolution de capture **parmi celles réellement exposées par le HAL**
+        /// (`getOutputSizes(YUV_420_888)`), au lieu d'imposer 1280×720.
+        ///
+        /// Règles : dimensions paires, surface ≤ 1080p (coût de copie et mémoire bornés),
+        /// puis la plus petite taille ≥ 720p (donc la plus proche possible de la cible).
+        /// Si le capteur n'expose rien ≥ 720p, on prend sa plus grande taille ; s'il
+        /// n'expose aucune taille sous 1080p, on prend la plus petite disponible.
+        /// </summary>
+        private (int Width, int Height) ChooseCaptureSize(CameraCharacteristics characteristics)
+        {
+            try
+            {
+                var map = characteristics.Get(CameraCharacteristics.ScalerStreamConfigurationMap)
+                    as global::Android.Hardware.Camera2.Params.StreamConfigurationMap;
+
+                var sizes = map?.GetOutputSizes((int)global::Android.Graphics.ImageFormatType.Yuv420888);
+
+                if (sizes == null || sizes.Length == 0)
+                {
+                    AppLog.Warn("Camera",
+                        $"Aucune taille YUV exposée : repli sur {DelayCamSettings.CaptureWidth}x" +
+                        $"{DelayCamSettings.CaptureHeight}");
+                    return (DelayCamSettings.CaptureWidth, DelayCamSettings.CaptureHeight);
+                }
+
+                int targetArea = DelayCamSettings.CaptureWidth * DelayCamSettings.CaptureHeight;
+                const int maxArea = 1920 * 1080;
+
+                var usable = sizes
+                    .Where(size => size.Width > 1 && size.Height > 1)
+                    .Where(size => size.Width % 2 == 0 && size.Height % 2 == 0)
+                    .ToList();
+
+                var bounded = usable.Where(size => size.Width * size.Height <= maxArea).ToList();
+                if (bounded.Count == 0) bounded = usable;
+
+                var chosen = bounded
+                    .OrderByDescending(size => size.Width * size.Height)
+                    .LastOrDefault(size => size.Width * size.Height >= targetArea);
+
+                chosen ??= bounded.OrderByDescending(size => size.Width * size.Height).FirstOrDefault();
+
+                if (chosen == null)
+                {
+                    return (DelayCamSettings.CaptureWidth, DelayCamSettings.CaptureHeight);
+                }
+
+                AppLog.Info("Camera",
+                    $"Taille de capture retenue : {chosen.Width}x{chosen.Height} " +
+                    $"(cible {DelayCamSettings.CaptureWidth}x{DelayCamSettings.CaptureHeight}, " +
+                    $"{usable.Count} tailles YUV disponibles)");
+
+                return (chosen.Width, chosen.Height);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Camera",
+                    $"Négociation de la taille de capture impossible ({ex.Message}) : " +
+                    $"repli sur {DelayCamSettings.CaptureWidth}x{DelayCamSettings.CaptureHeight}");
+                return (DelayCamSettings.CaptureWidth, DelayCamSettings.CaptureHeight);
+            }
         }
 
         /// <summary>

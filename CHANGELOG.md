@@ -61,6 +61,26 @@ Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule camé
   de 1× après une bascule (chaque capteur ayant sa propre plage).
 - Zoom ignoré en mode haute cadence (session contrainte) — journalisé.
 
+### Ajouté — résolution de capture négociée avec le HAL
+- Plus aucune taille en dur : `ChooseCaptureSize()` lit `getOutputSizes(YUV_420_888)` et
+  retient la **plus petite taille ≥ 720p** (dimensions paires, surface ≤ 1080p). Un
+  `1280×720` imposé faisait échouer la création de l'`ImageReader` sur les modèles qui
+  n'exposent pas cette taille.
+- Replis successifs : plus grande taille exposée, puis 1280×720 ; tout est journalisé
+  (`Taille de capture retenue : … (N tailles YUV disponibles)`). Vérifié sur le HONOR :
+  `1280x720 (33 tailles YUV disponibles)`.
+- `docs/DEVELOPPEMENT.md` : nouvelle section **Adaptativité** — tableau de tout ce qui est
+  négocié (résolution, haute cadence, encodeur, AE, zoom, caméra, orientation, stockage,
+  insets, largeur d'écran), ce qui reste volontairement fixe, et les lignes de journal à
+  lire sur un nouvel appareil.
+
+### Modifié — interface qui ne déborde plus sur les petits écrans
+- La barre des quatre boutons passe de `WidthRequest="380"` à `HorizontalOptions="Fill"`
+  (+ `SpaceEvenly`) : plus de débordement sur un écran de 320 dp.
+- Les deux cartes (fin d'enregistrement, menu FPS) utilisent `MaximumWidthRequest`
+  (300 / 280 dp) + marge 24 dp au lieu d'une largeur fixe : elles se réduisent sur les
+  écrans étroits.
+
 ## [0.9.1-beta.1] - 2026-12-18
 
 Correctif post-release : `versionCode` **901** — le **900** est déjà importé dans Play, son
