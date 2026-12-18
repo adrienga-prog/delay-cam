@@ -36,6 +36,21 @@ namespace Delay_Cam.Platforms.Android.Camera
         private int _trackIndex = -1;
         private int _playbackFps = 30;
         private long _sampleIndex;
+
+        /// <summary>Échelle de ralenti (cadence captée / cadence de lecture).</summary>
+        private double _slowScale = 8d;
+
+        /// <summary>Premier horodatage source (temps capteur) de l'enregistrement courant.</summary>
+        private long _firstSourcePtsUs = -1;
+
+        /// <summary>Dernier horodatage écrit (doit rester strictement croissant).</summary>
+        private long _lastPtsUs;
+
+        // --- Diagnostic du débit réel et des interruptions ---
+        private long _lastSourcePtsUs;
+        private int _diagWindowFrames;
+        private int _diagGaps;
+        private long _diagMaxGapUs;
         private long _framesDrained;
         private string? _outputPath;
 
@@ -68,10 +83,19 @@ namespace Delay_Cam.Platforms.Android.Camera
             try
             {
                 var format = MediaFormat.CreateVideoFormat(MediaFormat.MimetypeVideoAvc, _width, _height);
-                format.SetInteger(MediaFormat.KeyBitRate, 20_000_000);
+                format.SetInteger(MediaFormat.KeyBitRate, 40_000_000);
                 format.SetInteger(MediaFormat.KeyFrameRate, _captureFps);
                 format.SetInteger(MediaFormat.KeyIFrameInterval, 1);
                 format.SetInteger(MediaFormat.KeyColorFormat, ColorFormatSurface);
+
+                // Indispensable à 240 fps : sans ces deux clés, l'encodeur s'alloue pour un
+                // débit vidéo « classique » et laisse tomber des images (observé : ~196
+                // images/s au lieu de 240 → saccades dans le ralenti).
+                //  - operating-rate : cadence d'entrée attendue (images/seconde) ;
+                //  - priority 0 : temps réel (à défaut d'images, on préfère sauter une
+                //    image que retarder le flux).
+                format.SetInteger("operating-rate", _captureFps);
+                format.SetInteger(MediaFormat.KeyPriority, 0);
 
                 _encoder = MediaCodec.CreateEncoderByType(MediaFormat.MimetypeVideoAvc);
                 _encoder.Configure(format, null, null, MediaCodecConfigFlags.Encode);
@@ -83,6 +107,31 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _drainThread.Start();
 
                 AppLog.Info("HS", $"Encodeur haute cadence {_width}x{_height} @ {_captureFps} fps prêt");
+
+                // Capacité matérielle réelle du codec à cette taille : si le maximum est
+                // sous la cadence demandée, les images manquantes sont structurelles (et non
+                // un problème de tampon) → il faut viser une cadence tenable.
+                try
+                {
+                    var capabilities = _encoder.CodecInfo?
+                        .GetCapabilitiesForType(MediaFormat.MimetypeVideoAvc)?
+                        .VideoCapabilities;
+
+                    if (capabilities != null)
+                    {
+                        var rates = capabilities.GetSupportedFrameRatesFor(_width, _height);
+                        var lower = (rates?.Lower as Java.Lang.Number)?.DoubleValue();
+                        var upper = (rates?.Upper as Java.Lang.Number)?.DoubleValue();
+
+                        AppLog.Info("HS",
+                            $"Capacités codec à {_width}x{_height} : {lower:0}-{upper:0} fps, " +
+                            $"débit {capabilities.BitrateRange?.Lower}-{capabilities.BitrateRange?.Upper} bps");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("HS", $"Capacités du codec illisibles : {ex.Message}");
+                }
                 return true;
             }
             catch (Exception ex)
@@ -102,6 +151,9 @@ namespace Delay_Cam.Platforms.Android.Camera
             {
                 _playbackFps = Math.Clamp(playbackFps, 1, 60);
                 _sampleIndex = 0;
+                _firstSourcePtsUs = -1;
+                _lastPtsUs = 0;
+                _slowScale = Math.Max(1d, (double)_captureFps / _playbackFps);
 
                 var directory = new JavaFile(
                     global::Android.OS.Environment.GetExternalStoragePublicDirectory(
@@ -260,8 +312,73 @@ namespace Delay_Cam.Platforms.Android.Camera
                             buffer.Position(info.Offset);
                             buffer.Limit(info.Offset + info.Size);
 
-                            // Ré-estampillage : 1/playbackFps entre images ⇒ ralenti.
-                            info.PresentationTimeUs = _sampleIndex * (1_000_000L / _playbackFps);
+                            // Le codec restitue l'horodatage réel de la frame (temps capteur
+                            // issu de la Surface). On le remet à l'échelle du ralenti au lieu
+                            // d'espacer les images à pas fixe : une image perdue devient une
+                            // micro-pause correcte dans le temps, plus un saut de mouvement.
+                            long sourcePtsUs = info.PresentationTimeUs;
+                            long scaledUs;
+
+                            if (sourcePtsUs > 0)
+                            {
+                                if (_firstSourcePtsUs < 0)
+                                {
+                                    _firstSourcePtsUs = sourcePtsUs;
+                                }
+
+                                long relativeUs = Math.Max(0, sourcePtsUs - _firstSourcePtsUs);
+                                scaledUs = (long)Math.Round(relativeUs * _slowScale);
+                            }
+                            else
+                            {
+                                // Repli : certains codecs ne propagent pas l'horodatage.
+                                scaledUs = _sampleIndex * (1_000_000L / _playbackFps);
+                            }
+
+                            // Le PTS doit rester strictement croissant pour le muxer.
+                            if (scaledUs <= _lastPtsUs)
+                            {
+                                scaledUs = _lastPtsUs + 1;
+                            }
+
+                            _lastPtsUs = scaledUs;
+                            info.PresentationTimeUs = scaledUs;
+
+                            // Diagnostic : débit réellement encodé et interruptions du flux.
+                            if (sourcePtsUs > 0)
+                            {
+                                if (_lastSourcePtsUs > 0 && sourcePtsUs > _lastSourcePtsUs)
+                                {
+                                    long deltaUs = sourcePtsUs - _lastSourcePtsUs;
+                                    long expectedUs = 1_000_000L / Math.Max(1, _captureFps);
+
+                                    if (deltaUs > expectedUs * 3 / 2)
+                                    {
+                                        _diagGaps++;
+                                        if (deltaUs > _diagMaxGapUs)
+                                        {
+                                            _diagMaxGapUs = deltaUs;
+                                        }
+                                    }
+                                }
+
+                                _lastSourcePtsUs = sourcePtsUs;
+                                _diagWindowFrames++;
+
+                                if (_diagWindowFrames >= Math.Max(30, _captureFps))
+                                {
+                                    AppLog.Info("HS",
+                                        $"débit : {_diagWindowFrames} images encodées, " +
+                                        $"interruptions : {_diagGaps} " +
+                                        $"(plus long écart {_diagMaxGapUs / 1000} ms) " +
+                                        $"pour une cadence cible de {_captureFps} fps");
+
+                                    _diagWindowFrames = 0;
+                                    _diagGaps = 0;
+                                    _diagMaxGapUs = 0;
+                                }
+                            }
+
                             _muxer.WriteSampleData(_trackIndex, buffer, info);
                             _sampleIndex++;
                         }

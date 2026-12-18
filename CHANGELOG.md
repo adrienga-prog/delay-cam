@@ -35,6 +35,31 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.7.5-alpha.1] - 2026-12-18
+
+### Corrigé / diagnostiqué — saccades dans les ralentis haute cadence
+- **Encodeur haute cadence configuré pour sa cadence réelle** : `operating-rate` = cadence
+  captée, `priority = 0` (temps réel) et débit porté à **40 Mbit/s** (20 Mbit/s pour
+  240 fps était trop juste). Sans ces clés, le codec s'alloue pour un débit vidéo
+  classique et laisse tomber des images.
+- **Horodatage** : le PTS n'est plus fabriqué à pas fixe quand le codec fournit
+  l'horodatage réel de la frame (temps capteur) — il est alors remis à l'échelle du
+  ralenti, ce qui transforme une image perdue en micro-pause correcte au lieu d'un saut
+  de mouvement. Repli automatique sur l'horodatage synthétique si le codec met 0
+  (constaté sur `c2.qti.avc.encoder`).
+- **Instrumentation** : journalisation du débit réellement encodé et des interruptions
+  (nombre + plus long écart), plus les **capacités du codec** à la taille utilisée
+  (`GetSupportedFrameRatesFor`, plage de débit).
+
+### Mesuré (HONOR VKJ-NX9, 1280×720, 240 fps demandés)
+- Débit réellement encodé : **≈196 images/s** (393 images / 2 s) → environ **18 % des
+  images manquantes**, ce qui correspond aux saccades constatées.
+- Le codec met à zéro l'horodatage des frames d'entrée Surface : la compensation
+  temporelle exacte est donc impossible sur cet appareil (d'où le repli).
+- Conclusion : la perte n'est pas un bug de tampon de l'application mais une limite du
+  pipeline matériel à cette cadence/résolution. **120 fps** (×4) reste sous le plafond
+  mesuré (196 fps) et doit être parfaitement fluide.
+
 ## [0.7.4-alpha.1] - 2026-12-18
 
 ### Modifié
