@@ -228,7 +228,7 @@ namespace Delay_Cam.Controls
 
             // Le moteur a besoin de la SurfaceTexture d'aperçu (consommée en texture
             // externe par le rendu) pour créer la session haute cadence acceptée par le HAL.
-            _engine.HighSpeedSurfaceProvider = () => PlatformView?.HighSpeedSurface;
+            _engine.HighSpeedSurfaceProvider = (width, height) => PlatformView?.GetHighSpeedSurface(width, height);
 
             _engine.StatusChanged += OnEngineStatusChanged;
             _engine.PreviewReady += OnEnginePreviewReady;

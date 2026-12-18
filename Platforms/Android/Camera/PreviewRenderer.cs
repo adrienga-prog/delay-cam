@@ -100,6 +100,8 @@ namespace Delay_Cam.Platforms.Android.Camera
         private int _extUTexExternal;
         private int _externalTextureId;
         private global::Android.Graphics.SurfaceTexture? _externalTexture;
+        private int _externalWidth = 1280;
+        private int _externalHeight = 720;
         private global::Android.Views.Surface? _highSpeedSurface;
         private readonly float[] _texMatrix = new float[16];
 
@@ -406,6 +408,32 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
         }
 
+        /// <summary>
+        /// Taille de la SurfaceTexture d'aperçu haute cadence. DOIT correspondre à une
+        /// taille annoncée par le HAL (`getHighSpeedVideoSizes`) : sinon la session
+        /// contrainte est refusée (« Surface size … is not part of the high speed
+        /// supported size list »). Elle était fixée en dur à 1280x720, ce qui échouait sur
+        /// une caméra n'exposant que 1920x1080 en haute cadence.
+        /// </summary>
+        public void SetHighSpeedBufferSize(int width, int height)
+        {
+            if (width <= 0 || height <= 0) return;
+            if (width == _externalWidth && height == _externalHeight) return;
+
+            _externalWidth = width;
+            _externalHeight = height;
+
+            try
+            {
+                _externalTexture?.SetDefaultBufferSize(width, height);
+                AppLog.Info("GL", $"SurfaceTexture haute cadence : buffer {width}x{height}");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("GL", $"Taille de la SurfaceTexture non appliquée : {ex.Message}");
+            }
+        }
+
         /// <summary>Crée la texture OES et la SurfaceTexture qui l'alimente (thread GL).</summary>
         private void BuildExternalTexture()
         {
@@ -422,11 +450,12 @@ namespace Delay_Cam.Platforms.Android.Camera
                 GLES20.GlTexParameteri(GLES11Ext.GlTextureExternalOes, GLES20.GlTextureWrapT, GLES20.GlClampToEdge);
 
                 _externalTexture = new global::Android.Graphics.SurfaceTexture(_externalTextureId);
-                _externalTexture.SetDefaultBufferSize(1280, 720);
+                _externalTexture.SetDefaultBufferSize(_externalWidth, _externalHeight);
                 _highSpeedSurface = new global::Android.Views.Surface(_externalTexture);
 
                 AppLog.Info("GL",
-                    $"SurfaceTexture haute cadence prête (texture OES={_externalTextureId}), surface=OK");
+                    $"SurfaceTexture haute cadence prête (texture OES={_externalTextureId}), " +
+                    $"buffer {_externalWidth}x{_externalHeight}, surface=OK");
             }
             catch (Exception ex)
             {

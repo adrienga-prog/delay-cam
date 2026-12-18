@@ -52,6 +52,18 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// </summary>
         public global::Android.Views.Surface? HighSpeedSurface => _renderer.HighSpeedSurface;
 
+        /// <summary>
+        /// Prépare la Surface d'aperçu haute cadence pour une taille donnée — celle que le
+        /// moteur a retenue dans `getHighSpeedVideoSizes` — puis la renvoie. Sans cela, la
+        /// SurfaceTexture restait en 1280x720 et la session contrainte était refusée sur
+        /// les caméras qui n'exposent que 1920x1080 en haute cadence.
+        /// </summary>
+        public global::Android.Views.Surface? GetHighSpeedSurface(int width, int height)
+        {
+            _renderer.SetHighSpeedBufferSize(width, height);
+            return HighSpeedSurface;
+        }
+
         /// <summary>Orientation du capteur (0/90/180/270) + correction éventuelle, en degrés.</summary>
         public void SetOrientation(int sensorOrientation, int rotationOffsetDegrees)
         {

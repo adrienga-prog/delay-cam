@@ -23,6 +23,23 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule caméra :
 `versionCode` **1000**.
 
+### Corrigé (critique) — haute cadence refusée : aperçu violet + « Surface size … »
+- Symptôme : sur une caméra dont la liste haute cadence ne contient que `1920x1080`,
+  choisir 60/120/240 fps affichait un aperçu violet coupé et l'erreur
+  `Erreur création session : Surface size 1280x720 is not part of the high speed supported
+  size list [1920x1080]`.
+- Cause : la **SurfaceTexture d'aperçu** de la session contrainte était configurée en dur
+  à `1280x720` (`PreviewRenderer`), alors que le HAL n'acceptait que la taille annoncée par
+  `getHighSpeedVideoSizes` (ici 1920x1080). La session était donc refusée et la texture,
+  jamais alimentée, laissait l'image déchirée en violet.
+- Correctif : la SurfaceTexture est désormais configurée à la **taille retenue par le
+  moteur** (`GetHighSpeedSurface(width, height)` → `SetHighSpeedBufferSize`), donc à une
+  taille garantie par le HAL.
+- Filet de sécurité : si la session contrainte est malgré tout refusée,
+  `FallbackFromHighSpeed()` abandonne la haute cadence, **repasse en mode normal** et
+  l'annonce (`… fps indisponible sur cette caméra : mode normal rétabli`) au lieu de
+  laisser un aperçu cassé et un message permanent.
+
 ### Corrigé — la bascule caméra passait par les objectifs arrière
 - `ToggleCamera()` parcourait la liste des ID de caméra : sur un téléphone à trois
   objectifs arrière (Huawei Pura 80 testé), un appui passait d'un objectif à l'autre

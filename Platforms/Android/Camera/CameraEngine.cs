@@ -92,8 +92,12 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// </summary>
         private AndroidSurface? _hsPreviewSurface;
 
-        /// <summary>Fournisseur de la SurfaceTexture d'aperçu (posé par le handler MAUI).</summary>
-        public Func<AndroidSurface?>? HighSpeedSurfaceProvider { get; set; }
+        /// <summary>
+        /// Fournisseur de la SurfaceTexture d'aperçu (posé par le handler MAUI). Reçoit la
+        /// taille retenue pour la haute cadence : la SurfaceTexture DOIT être configurée à
+        /// cette taille, sinon la session contrainte est refusée.
+        /// </summary>
+        public Func<int, int, AndroidSurface?>? HighSpeedSurfaceProvider { get; set; }
         private long _probeFrames;
         private long _probeReported;
         private bool _isHighSpeedRecording;
@@ -595,7 +599,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                     // d'encodeur** (un ImageReader, même PRIVATE, est refusé : la liste de
                     // requêtes haute cadence revient vide). La SurfaceTexture est consommée
                     // par le rendu OpenGL en texture externe : aperçu direct, sans copie CPU.
-                    _hsPreviewSurface = HighSpeedSurfaceProvider?.Invoke();
+                    _hsPreviewSurface = HighSpeedSurfaceProvider?.Invoke(_captureWidth, _captureHeight);
 
                     if (_hsPreviewSurface == null)
                     {
@@ -1557,6 +1561,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             catch (Exception ex)
             {
                 Raise($"Erreur création session : {ex.Message}");
+                FallbackFromHighSpeed("création de session impossible");
             }
         }
 
@@ -1576,11 +1581,47 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         private void OnSessionConfigureFailed()
         {
+            if (_highSpeed)
+            {
+                // La session contrainte a été refusée (taille de surface hors liste, HAL
+                // restrictif…) : on revient en mode normal plutôt que de laisser un
+                // aperçu cassé et une erreur permanente.
+                FallbackFromHighSpeed("session contrainte refusée");
+                return;
+            }
+
             AppLog.Error("Camera",
                 "Configuration de la session refusée (combinaison de sorties non supportée ?) " +
                 "→ aucun flux ne sera délivré (écran noir)");
             Raise("Configuration session caméra refusée");
             _running = false;
+        }
+
+        /// <summary>
+        /// Abandonne la haute cadence et repart en capture normale : évite l'aperçu figé ou
+        /// coloré (SurfaceTexture jamais alimentée) qui suivait un refus de session.
+        /// </summary>
+        private void FallbackFromHighSpeed(string reason)
+        {
+            if (!_highSpeed) return;
+
+            _highSpeed = false;
+            _highSpeedUnsupported = true;
+
+            try { _probeEncoder?.Release(); } catch { }
+            _probeEncoder = null;
+            _hsPreviewSurface = null;
+
+            AppLog.Warn("Camera",
+                $"Haute cadence abandonnée ({reason}) → reprise en mode normal " +
+                $"(cadence réelle ≤ 30 fps, ralenti obtenu à l'encodage)");
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                ReportStatus($"{_requestedFps} fps indisponible sur cette caméra : mode normal rétabli");
+                StopCore(reason);
+                StartCore();
+            });
         }
 
         private void StartRepeating()
