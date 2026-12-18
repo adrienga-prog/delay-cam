@@ -35,6 +35,22 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.7.7-alpha.1] - 2026-12-18
+
+### Modifié — cadence non prise en charge : message **et** bascule réelle
+- Quand la cadence choisie dépasse ce que la caméra tient, l'application :
+  1. **affiche le message** (« 240 fps non pris en charge par cette caméra → cadence
+     appliquée : 30 fps ») dans le bandeau rouge ;
+  2. **bascule réellement la sélection** sur la cadence tenable : le sélecteur FPS et
+     l'étiquette du bouton passent à 30 fps (plus de libellé ambigu « 240→30 »).
+- Le moteur aligne son intention (`DesiredCaptureFps`) sur la cadence appliquée : sur une
+  caméra qui ne sait pas faire de haute cadence, l'app enregistre en temps réel au lieu
+  de produire un ralenti artificiel. Sur la dorsale, 240 fps reste accepté → vrai
+  ralenti ×8.
+- Vérifié sur appareil (frontale, 240 demandés) :
+  `240 fps demandés : bascule automatique sur 30 fps` puis `FPS sélectionné: 30` et
+  `Cadence : 240 fps souhaités, 30 fps captés`.
+
 ## [0.7.6-alpha.1] - 2026-12-18
 
 ### Modifié

@@ -173,19 +173,34 @@ namespace Delay_Cam.Views
         {
             int requested = _selectedFps;
 
-            // Ne PAS resynchroniser le picker ni renvoyer CaptureFps ici : cela
-            // écraserait l'intention de l'utilisateur (240 → 30) et supprimerait le
-            // facteur de ralenti (l'enregistrement redevenait à vitesse réelle).
             MainThread.BeginInvokeOnMainThread(() =>
             {
-                FpsLabel.Text = requested > fps ? $"{requested}→{fps} fps" : $"{fps} fps";
+                // Bascule effective : le sélecteur ET l'étiquette adoptent la cadence
+                // réellement appliquée par la caméra (plus de « 240→30 » ambigu).
+                _selectedFps = fps;
 
-                double factor = requested > fps && fps > 0 ? (double)requested / fps : 1d;
+                int[] values = [30, 60, 120, 240];
+                int index = Array.IndexOf(values, fps);
 
-                ShowFpsNotice(requested > fps
-                    ? $"{requested} fps non pris en charge → capture à {fps} fps, " +
-                      $"ralenti ×{factor:0.#} conservé"
-                    : $"{fps} fps appliqués");
+                if (index >= 0 && FpsPicker.SelectedIndex != index)
+                {
+                    // Déclenche OnFpsChanged → ApplyFpsSelection(fps) : étiquette, moteur et
+                    // intention (DesiredCaptureFps) sont alignés sur la cadence tenable.
+                    FpsPicker.SelectedIndex = index;
+                }
+                else
+                {
+                    FpsLabel.Text = $"{fps} fps";
+                    CameraView.CaptureFps = fps;
+                }
+
+                if (requested > fps)
+                {
+                    // Le message reste affiché même si le bandeau d'état est mis à jour.
+                    ShowFpsNotice(
+                        $"{requested} fps non pris en charge par cette caméra → " +
+                        $"cadence appliquée : {fps} fps");
+                }
             });
 
             LogService.Warning("CameraPage", $"Cadence : {requested} fps souhaités, {fps} fps captés");
