@@ -61,6 +61,9 @@ namespace Delay_Cam.Platforms.Android.Camera
         private global::Android.Graphics.SurfaceTexture? _probeTexture;
         private long _probeFrames;
         private long _probeReported;
+        private double _measuredFps;
+        private string? _cameraId;
+        private string? _preferredCameraId;
         private readonly List<(int Width, int Height, int FpsMin, int FpsMax)> _highSpeedConfigs = new();
 
         public CameraEngine(global::Android.Content.Context context)
@@ -76,11 +79,22 @@ namespace Delay_Cam.Platforms.Android.Camera
         public event EventHandler<string>? StatusChanged;
         public event EventHandler? PreviewReady;
 
+        /// <summary>Émis quand la caméra active change (bascule) : le rendu doit se réorienter.</summary>
+        public event EventHandler? CameraChanged;
+
         public DelayFrameRing Ring => _ring;
 
         public int SensorOrientation { get; private set; } = 90;
 
         public bool IsFrontFacing { get; private set; } = true;
+
+        /// <summary>
+        /// Correction d'orientation de l'aperçu, en degrés.
+        ///
+        /// La caméra dorsale de l'appareil de test est montée à l'envers par rapport
+        /// à l'orientation déduite de <c>SensorOrientation</c> : on ajoute 180°.
+        /// </summary>
+        public int PreviewRotationOffset => IsFrontFacing ? 0 : 180;
 
         /// <summary>Cadence de capture réellement demandée (bornée à ce qu'une session normale accepte).</summary>
         public int CaptureFps => _requestedFps;
@@ -120,6 +134,43 @@ namespace Delay_Cam.Platforms.Android.Camera
             if (_running)
             {
                 RestartPipeline($"cadence → {fps} fps");
+            }
+        }
+
+        /// <summary>
+        /// Bascule vers la caméra suivante exposée par le système (frontale ↔ dorsale).
+        /// </summary>
+        public void ToggleCamera()
+        {
+            var manager = _cameraManager;
+            if (manager == null)
+            {
+                ReportStatus("Service caméra indisponible");
+                return;
+            }
+
+            var ids = manager.GetCameraIdList();
+            if (ids == null || ids.Length < 2)
+            {
+                ReportStatus("Une seule caméra disponible sur cet appareil");
+                return;
+            }
+
+            int index = Array.IndexOf(ids, _cameraId ?? string.Empty);
+            string next = ids[(index + 1 + ids.Length) % ids.Length];
+
+            AppLog.Info("Camera", $"Bascule caméra demandée : {_cameraId ?? "?"} → {next}");
+
+            _preferredCameraId = next;
+            _highSpeedUnsupported = false;
+
+            if (_running)
+            {
+                RestartPipeline($"bascule caméra → {next}");
+            }
+            else
+            {
+                StartCore();
             }
         }
 
@@ -434,7 +485,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             var candidates = _highSpeedConfigs
                 .Where(config => config.FpsMin <= _requestedFps && config.FpsMax >= _requestedFps)
                 .OrderBy(config => config.FpsMax - config.FpsMin)      // plage la plus précise
-                .ThenBy(config => config.Width * config.Height)        // la plus petite surface
+                .ThenBy(config => config.Width * config.Height)        // la plus petite surface (720p)
                 .ToList();
 
             if (candidates.Count == 0)
@@ -768,6 +819,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             _startedAtNs = 0;
             Interlocked.Exchange(ref _lastFrameAtNs, 0);
             _previewStarted = false;
+            _measuredFps = 0;
 
             Stats.SetRingCount(0);
             AppLog.Info("Camera", $"Caméra libérée ({reason}) — intention de démarrage conservée : {_shouldBeRunning}");
@@ -848,11 +900,33 @@ namespace Delay_Cam.Platforms.Android.Camera
                     $"({(ordered[0].IsFront ? "frontale" : "arrière")})");
             }
 
+            // Choix manuel de l'utilisateur (bouton de bascule) : prioritaire s'il reste valide.
+            if (_preferredCameraId != null)
+            {
+                int preferredIndex = ordered.FindIndex(c => c.Id == _preferredCameraId);
+
+                if (preferredIndex >= 0)
+                {
+                    ordered.Insert(0, ordered[preferredIndex]);
+                    ordered.RemoveAt(preferredIndex + 1);
+                    AppLog.Info("Camera", $"Caméra {_preferredCameraId} imposée par l'utilisateur");
+                }
+                else
+                {
+                    AppLog.Warn("Camera",
+                        $"Caméra {_preferredCameraId} indisponible à {_requestedFps} fps : sélection automatique");
+                    _preferredCameraId = null;
+                }
+            }
+
             var chosen = ordered[0];
 
             cameraId = chosen.Id;
             characteristics = chosen.Characteristics;
             IsFrontFacing = chosen.IsFront;
+
+            bool cameraChanged = _cameraId != chosen.Id;
+            _cameraId = chosen.Id;
 
             var orientation = characteristics.Get(CameraCharacteristics.SensorOrientation) as Java.Lang.Integer;
             SensorOrientation = orientation?.IntValue() ?? 90;
@@ -861,7 +935,12 @@ namespace Delay_Cam.Platforms.Android.Camera
             AppLog.Info("Camera",
                 $"Caméra retenue : id={cameraId}, " +
                 $"face={(IsFrontFacing ? "frontale" : "arrière")}, " +
-                $"orientation capteur={SensorOrientation}°");
+                $"orientation capteur={SensorOrientation}° (correction d'aperçu {PreviewRotationOffset}°)");
+
+            if (cameraChanged)
+            {
+                CameraChanged?.Invoke(this, EventArgs.Empty);
+            }
 
             return true;
         }
@@ -1168,6 +1247,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             double fps = _framesReceived * 1_000_000_000d / elapsed;
             _lastRateCheckNs = timestampNs;
             _framesReceived = 0;
+            _measuredFps = fps;
 
             // Journalisé uniquement : le heartbeat porte déjà les compteurs détaillés,
             // et la ligne de statut de l'UI ne doit pas clignoter toutes les 2 s.
@@ -1300,18 +1380,25 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             StopRecordingInternal();
 
-            // Cadence de lecture du fichier : 30 fps → le facteur de ralenti vaut
-            // cadence de capture réelle / 30 (240 fps → 8× plus lent).
-            int playbackFps = Math.Min(30, _requestedFps);
+            // Ralenti attendu = cadence demandée / 30 (240 → ×8, 120 → ×4, 60 → ×2).
+            double requestedSlowFactor = Math.Max(1.0, _requestedFps / 30.0);
+
+            // Cadence réellement mesurée : elle détermine le ralenti atteignable.
+            // Sans haute cadence (HAL qui refuse), on ralentit quand même le fichier en
+            // espaçant davantage les timestamps (plancher 10 fps pour rester lisible).
+            double measured = _measuredFps > 1 ? _measuredFps : Math.Min(_requestedFps, 30);
+            int playbackFps = Math.Clamp((int)Math.Round(measured / requestedSlowFactor), 10, 30);
+            double effectiveSlowFactor = Math.Max(1.0, measured / playbackFps);
 
             var (encodeWidth, encodeHeight) = ChooseEncodeSize();
             _encodeWidth = encodeWidth;
             _encodeHeight = encodeHeight;
 
             AppLog.Info("Encoder",
-                $"Enregistrement : capture {_captureWidth}x{_captureHeight} @ {_requestedFps} fps " +
-                $"({(_highSpeed ? "haute cadence" : "normale")}) → encodage {encodeWidth}x{encodeHeight} " +
-                $"à {playbackFps} fps (ralenti ×{Math.Max(1.0, _requestedFps / (double)playbackFps):0.#})");
+                $"Enregistrement : capture {_captureWidth}x{_captureHeight} @ {_requestedFps} fps demandés " +
+                $"({(_highSpeed ? "haute cadence" : "normale")}), mesuré {measured:0.#} fps → " +
+                $"encodage {encodeWidth}x{encodeHeight} à {playbackFps} fps " +
+                $"(ralenti ×{effectiveSlowFactor:0.#})");
 
             var encoder = new VideoEncoder(
                 _context,

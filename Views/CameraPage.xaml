@@ -12,6 +12,34 @@
                                    DelaySeconds="5"
                                    StatusChanged="OnCameraStatusChanged" />
 
+        <!-- Bouton de bascule caméra (bas-droite de la zone de capture) -->
+        <Border x:Name="CameraSwitchButton"
+                Grid.Row="0"
+                ZIndex="6"
+                HorizontalOptions="End"
+                VerticalOptions="End"
+                Margin="0,0,18,18"
+                WidthRequest="54"
+                HeightRequest="54"
+                BackgroundColor="#66FFFFFF"
+                StrokeThickness="0">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="27" />
+            </Border.StrokeShape>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnSwitchCameraClicked" />
+            </Border.GestureRecognizers>
+            <Path Data="M15,7 L4,7 M4,7 L7,4 M4,7 L7,10 M3,12 L14,12 M14,12 L11,9 M14,12 L11,15"
+                  Stroke="#37474F"
+                  StrokeThickness="1.8"
+                  StrokeLineCap="Round"
+                  Aspect="Uniform"
+                  WidthRequest="26"
+                  HeightRequest="26"
+                  HorizontalOptions="Center"
+                  VerticalOptions="Center" />
+        </Border>
+
         <!-- Overlay démarrage application -->
         <Grid x:Name="StartupOverlay"
               Grid.Row="0"
@@ -150,7 +178,7 @@
                FontAttributes="Bold"
                HorizontalOptions="Center"
                VerticalOptions="End"
-               Margin="0,0,0,20"
+               Margin="0,0,0,86"
                Padding="15,8">
             <Label.Shadow>
                 <Shadow Brush="Black"

@@ -94,6 +94,9 @@ namespace Delay_Cam.Controls
         /// <summary>Démarre l'enregistrement MP4.</summary>
         public bool StartRecording() => AndroidHandler?.StartRecording() ?? false;
 
+        /// <summary>Bascule entre caméra frontale et dorsale.</summary>
+        public void SwitchCamera() => AndroidHandler?.SwitchCamera();
+
         /// <summary>Arrête l'enregistrement et retourne le chemin du fichier (null en cas d'échec).</summary>
         public Task<string?> StopRecordingAsync() =>
             AndroidHandler?.StopRecordingAsync() ?? Task.FromResult<string?>(null);
@@ -145,13 +148,27 @@ namespace Delay_Cam.Controls
             _engine = new CameraEngine(Context);
             _engine.StatusChanged += OnEngineStatusChanged;
             _engine.PreviewReady += OnEnginePreviewReady;
+            _engine.CameraChanged += OnEngineCameraChanged;
 
             CameraLifecycleBridge.Attach(_engine);
 
             ApplyProperties();
 
             platformView.Engine = _engine;
-            platformView.SetSensorOrientation(_engine.SensorOrientation);
+            UpdatePreviewOrientation();
+        }
+
+        /// <summary>Répercute orientation capteur + correction (dorsale « à l'envers »).</summary>
+        private void UpdatePreviewOrientation()
+        {
+            if (PlatformView == null || _engine == null) return;
+
+            PlatformView.SetOrientation(_engine.SensorOrientation, _engine.PreviewRotationOffset);
+        }
+
+        private void OnEngineCameraChanged(object? sender, EventArgs e)
+        {
+            MainThread.BeginInvokeOnMainThread(UpdatePreviewOrientation);
         }
 
         protected override void DisconnectHandler(GlDelayPreviewView platformView)
@@ -163,6 +180,7 @@ namespace Delay_Cam.Controls
                 CameraLifecycleBridge.Detach(_engine);
                 _engine.StatusChanged -= OnEngineStatusChanged;
                 _engine.PreviewReady -= OnEnginePreviewReady;
+                _engine.CameraChanged -= OnEngineCameraChanged;
                 _engine.Dispose();
                 _engine = null;
             }
@@ -193,7 +211,13 @@ namespace Delay_Cam.Controls
             ApplyProperties();
             _engine.Start();
 
-            platformView.SetSensorOrientation(_engine.SensorOrientation);
+            UpdatePreviewOrientation();
+        }
+
+        public void SwitchCamera()
+        {
+            AppLog.Info("Pipeline", "Bascule caméra demandée depuis l'UI");
+            _engine?.ToggleCamera();
         }
 
         public void StopPreview() => _engine?.Stop();

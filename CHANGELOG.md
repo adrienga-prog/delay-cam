@@ -35,6 +35,28 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.4.1-alpha.1] - 2026-12-18
+
+Sélection manuelle de la caméra + orientation dorsale + ralenti garanti.
+
+### Ajouté
+- **Bouton de bascule caméra** (bas-droite de la zone de capture, pastille blanche
+  semi-transparente `#66FFFFFF`, glyphe deux flèches). Chaque appui passe à la
+  caméra suivante exposée par le système ; le pipeline est recréé et le rendu se
+  réoriente automatiquement. Le choix manuel reste prioritaire sur la sélection
+  automatique (sauf s'il ne sait pas produire la cadence demandée).
+- `CameraChanged` (moteur → handler) pour répercuter orientation/face au rendu.
+
+### Corrigé
+- **Caméra dorsale affichée à l'envers** : ajout d'une correction de 180° appliquée
+  au rendu quand la caméra n'est pas frontale (`PreviewRotationOffset`), journalisée.
+- **Ralenti garanti même sans haute cadence** : la cadence de lecture du fichier est
+  calculée à partir de la cadence **mesurée** et du facteur demandé, avec un plancher
+  de 10 fps. Exemple mesuré 30 fps + demande ×8 → fichier lu à 10 fps (ralenti ×3)
+  au lieu d'une vidéo à vitesse normale.
+- `_measuredFps` remis à zéro à chaque arrêt (plus de valeur périmée au démarrage
+  d'un enregistrement).
+
 ## [0.4.0-alpha.1] - 2026-12-18
 
 Haute cadence 120/240 fps : capacités matérielles réelles, sélection de caméra,

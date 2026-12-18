@@ -21,6 +21,7 @@ namespace Delay_Cam.Platforms.Android.Camera
     {
         private readonly PreviewRenderer _renderer;
         private int _sensorOrientation = 90;
+        private int _rotationOffset;
         private int _viewWidth;
         private int _viewHeight;
 
@@ -43,15 +44,17 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
         }
 
-        /// <summary>Orientation du capteur (0/90/180/270) fournie par CameraEngine.</summary>
-        public void SetSensorOrientation(int sensorOrientation)
+        /// <summary>Orientation du capteur (0/90/180/270) + correction éventuelle, en degrés.</summary>
+        public void SetOrientation(int sensorOrientation, int rotationOffsetDegrees)
         {
-            if (_sensorOrientation != sensorOrientation)
+            if (_sensorOrientation != sensorOrientation || _rotationOffset != rotationOffsetDegrees)
             {
-                AppLog.Info("GL", $"Orientation capteur reçue : {sensorOrientation}°");
+                AppLog.Info("GL",
+                    $"Orientation reçue : capteur {sensorOrientation}°, correction {rotationOffsetDegrees}°");
             }
 
             _sensorOrientation = sensorOrientation;
+            _rotationOffset = ((rotationOffsetDegrees % 360) + 360) % 360;
             ApplyTransform();
         }
 
@@ -72,6 +75,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                 rotation = _renderer.Engine?.IsFrontFacing == true
                     ? (_sensorOrientation + deviceRotation) % 360
                     : (_sensorOrientation - deviceRotation + 360) % 360;
+
+                rotation = (rotation + _rotationOffset) % 360;
             }
 
             _renderer.Configure(_viewWidth, _viewHeight, rotation, mirror: false);

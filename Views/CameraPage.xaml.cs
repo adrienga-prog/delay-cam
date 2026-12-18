@@ -153,6 +153,13 @@ namespace Delay_Cam.Views
             _previewReadyTcs?.TrySetResult(true);
         }
 
+        /// <summary>Bascule frontale ↔ dorsale (le pipeline est recréé côté moteur).</summary>
+        private void OnSwitchCameraClicked(object? sender, TappedEventArgs e)
+        {
+            LogService.Info("CameraPage", "Bascule caméra demandée");
+            CameraView.SwitchCamera();
+        }
+
         /// <summary>
         /// Appui sur la ligne de statut : accès au diagnostic (journal, partage, version).
         /// Indispensable pour récupérer un rapport d'erreur sans câble USB.
