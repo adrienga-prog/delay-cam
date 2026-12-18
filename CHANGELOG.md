@@ -35,6 +35,22 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.7.6-alpha.1] - 2026-12-18
+
+### Modifié
+- **Icône de l'application réduite** : le logo (`Resources/AppIcon/icon.png`) est mis à
+  l'échelle **88 %** avec une marge transparente (l'original est conservé dans
+  `_backup_icon_original.png`). Le fond bleu de l'icône adaptative reste inchangé.
+- **Bouton de bascule caméra déplacé en haut à droite** de la zone d'aperçu (marge
+  18 dp), au lieu du bas à droite.
+- **Effet verre** sur ce bouton : fond blanc translucide (`#4DFFFFFF`), liseré clair
+  1 px (`#80FFFFFF`), ombre portée douce (rayon 16, opacité 0,55) et picto assombri
+  pour rester lisible sur fond clair.
+  Remarque : il s'agit d'un verre *simulé* (transparence + liseré + ombre). Le flou de
+  ce qui est derrière n'est pas réalisable sur une vue unique en MAUI/Android (le flou
+  système ne s'applique qu'à une fenêtre entière) ; le rendu est très proche des
+  pastilles « glass » d'iOS/Android moderne.
+
 ## [0.7.5-alpha.1] - 2026-12-18
 
 ### Corrigé / diagnostiqué — saccades dans les ralentis haute cadence

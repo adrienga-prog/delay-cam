@@ -13,25 +13,32 @@
                                    DelaySeconds="5"
                                    StatusChanged="OnCameraStatusChanged" />
 
-        <!-- Bouton de bascule caméra (bas-droite de la zone de capture) -->
+        <!-- Bouton de bascule caméra (haut-droite de la zone de capture), effet verre -->
         <Border x:Name="CameraSwitchButton"
                 Grid.Row="0"
                 ZIndex="6"
                 HorizontalOptions="End"
-                VerticalOptions="End"
-                Margin="0,0,18,18"
+                VerticalOptions="Start"
+                Margin="0,18,18,0"
                 WidthRequest="54"
                 HeightRequest="54"
-                BackgroundColor="#66FFFFFF"
-                StrokeThickness="0">
+                BackgroundColor="#4DFFFFFF"
+                Stroke="#80FFFFFF"
+                StrokeThickness="1">
             <Border.StrokeShape>
                 <RoundRectangle CornerRadius="27" />
             </Border.StrokeShape>
+            <Border.Shadow>
+                <Shadow Brush="#66000000"
+                        Offset="0,4"
+                        Radius="16"
+                        Opacity="0.55" />
+            </Border.Shadow>
             <Border.GestureRecognizers>
                 <TapGestureRecognizer Tapped="OnSwitchCameraClicked" />
             </Border.GestureRecognizers>
             <Path Data="M15,7 L4,7 M4,7 L7,4 M4,7 L7,10 M3,12 L14,12 M14,12 L11,9 M14,12 L11,15"
-                  Stroke="#37474F"
+                  Stroke="#263238"
                   StrokeThickness="1.8"
                   StrokeLineCap="Round"
                   Aspect="Uniform"
