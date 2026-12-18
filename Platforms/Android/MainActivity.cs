@@ -6,7 +6,17 @@ using AndroidX.Core.View;
 
 namespace Delay_Cam.Platforms.Android
 {
-    [Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, LaunchMode = LaunchMode.SingleTop, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
+    // L'application est verrouillée en PORTRAIT : l'interface est dessinée pour une
+    // fenêtre haute (barre d'aperçu + barre d'actions), et la rotation de l'aperçu
+    // caméra est calculée à partir de l'orientation du capteur et de l'écran
+    // (cf. GlDelayPreviewView). Une rotation de l'appareil n'a donc aucun intérêt et
+    // ne ferait que recréer la surface d'aperçu au milieu d'un enregistrement.
+    //
+    // ScreenOrientation = Portrait écrit android:screenOrientation="portrait" dans le
+    // manifeste généré. À savoir : depuis Android 16 (API 36, cible du projet), le
+    // système ignore ce verrou sur les GRANDS écrans (smallest width >= 600dp :
+    // tablettes, dépliés) ; les téléphones (sw < 600dp) restent verrouillés.
+    [Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, LaunchMode = LaunchMode.SingleTop, ScreenOrientation = ScreenOrientation.Portrait, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
     public class MainActivity : MauiAppCompatActivity
     {
         protected override void OnCreate(Bundle? savedInstanceState)

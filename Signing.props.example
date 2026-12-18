@@ -1,0 +1,36 @@
+<Project>
+
+    <!--
+        ============================================================================
+        MODÈLE — à copier en « Signing.props » (lui seul est lu par le csproj).
+
+            Copy-Item Signing.props.example Signing.props
+
+        Ou, plus simple, laisser le script le générer :
+
+            powershell -ExecutionPolicy Bypass -File scripts\New-AndroidKeystore.ps1
+
+        « Signing.props » est ignoré par Git (contient les mots de passe) :
+        NE JAMAIS le committer, ne jamais le copier dans un dossier synchronisé
+        publiquement. En cas de fuite, réinitialiser la clé d'upload dans la
+        Play Console (Paramètres > Intégrité de l'application > Clé d'upload).
+
+        Signatures utilisées uniquement en Release Android : les builds Debug
+        continuent d'utiliser la clé de débogage automatique.
+        ============================================================================
+    -->
+
+    <PropertyGroup Condition="$(TargetFramework.Contains('-android')) And '$(Configuration)' == 'Release'">
+        <AndroidKeyStore>true</AndroidKeyStore>
+
+        <!-- Chemin absolu du magasin de clés (jamais dans le dépôt Git). -->
+        <AndroidSigningKeyStore>C:\chemin\vers\secrets\upload.keystore</AndroidSigningKeyStore>
+
+        <AndroidSigningKeyAlias>gallidelay-upload</AndroidSigningKeyAlias>
+
+        <!-- Magasin PKCS12 : le mot de passe de la clé est celui du magasin. -->
+        <AndroidSigningStorePass>CHANGER_MOI</AndroidSigningStorePass>
+        <AndroidSigningKeyPass>CHANGER_MOI</AndroidSigningKeyPass>
+    </PropertyGroup>
+
+</Project>

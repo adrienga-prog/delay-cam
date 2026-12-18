@@ -49,6 +49,14 @@ namespace Delay_Cam.Services
             LogLevel.Info;
 #endif
 
+        /// <summary>
+        /// Vrai si les traces <c>Debug</c> sont écrites (faux en Release). Permet de
+        /// **ne pas formater** les chaînes de diagnostic dans les boucles chaudes
+        /// (heartbeat, statistiques par seconde) : en production elles coûteraient des
+        /// allocations pour un message aussitôt jeté.
+        /// </summary>
+        public static bool IsDebugEnabled => MinimumLevel <= LogLevel.Debug;
+
         private static string? _directory;
         private static string? _sessionFile;
         private static Thread? _writer;

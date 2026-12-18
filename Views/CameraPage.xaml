@@ -13,61 +13,164 @@
                                    DelaySeconds="5"
                                    StatusChanged="OnCameraStatusChanged" />
 
-        <!-- Bouton de bascule caméra (haut-droite de la zone de capture), effet verre -->
-        <Border x:Name="CameraSwitchButton"
-                Grid.Row="0"
-                ZIndex="6"
-                HorizontalOptions="End"
-                VerticalOptions="Start"
-                Margin="0,18,18,0"
-                WidthRequest="54"
-                HeightRequest="54"
-                BackgroundColor="#4DFFFFFF"
-                Stroke="#80FFFFFF"
-                StrokeThickness="1">
-            <Border.StrokeShape>
-                <RoundRectangle CornerRadius="27" />
-            </Border.StrokeShape>
-            <Border.Shadow>
-                <Shadow Brush="#66000000"
-                        Offset="0,4"
-                        Radius="16"
-                        Opacity="0.55" />
-            </Border.Shadow>
-            <Border.GestureRecognizers>
-                <TapGestureRecognizer Tapped="OnSwitchCameraClicked" />
-            </Border.GestureRecognizers>
-            <Path Data="M15,7 L4,7 M4,7 L7,4 M4,7 L7,10 M3,12 L14,12 M14,12 L11,9 M14,12 L11,15"
-                  Stroke="#263238"
-                  StrokeThickness="1.8"
-                  StrokeLineCap="Round"
-                  Aspect="Uniform"
-                  WidthRequest="26"
-                  HeightRequest="26"
-                  HorizontalOptions="Center"
-                  VerticalOptions="Center" />
-        </Border>
+        <!--
+            Chronos en HAUT de l'aperçu (comme avant) : durée d'enregistrement à gauche,
+            chronomètre à droite. Pastilles 100 % arrondies (hauteur 34 dp, rayon 17).
+        -->
+        <Grid Grid.Row="0"
+              ZIndex="6"
+              VerticalOptions="Start"
+              HorizontalOptions="Fill"
+              Margin="12,12,12,0"
+              ColumnDefinitions="Auto,*,Auto">
 
-        <!-- Avertissement : cadence demandée non tenue par ce capteur -->
-        <Border x:Name="FpsWarningOverlay"
-                Grid.Row="0"
-                ZIndex="7"
-                IsVisible="False"
-                HorizontalOptions="Center"
-                VerticalOptions="End"
-                Margin="12,0,12,16"
-                Padding="12,7"
-                StrokeThickness="0"
-                BackgroundColor="#DDB71C1C">
-            <Border.StrokeShape>
-                <RoundRectangle CornerRadius="14" />
-            </Border.StrokeShape>
-            <Label x:Name="FpsWarningLabel"
-                   Text=""
-                   FontSize="12"
+            <Border Grid.Column="0"
+                    HeightRequest="34"
+                    Padding="14,0"
+                    BackgroundColor="#CCE53935"
+                    StrokeThickness="0"
+                    IsVisible="{Binding Source={x:Reference RecordingDurationLabel}, Path=IsVisible}">
+                <Border.StrokeShape>
+                    <!-- 17 = moitié de 34 : pilule 100 % arrondie -->
+                    <RoundRectangle CornerRadius="17" />
+                </Border.StrokeShape>
+                <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                    <Label Text="🔴"
+                           FontSize="14"
+                           VerticalOptions="Center" />
+                    <Label x:Name="RecordingDurationLabel"
+                           Text="0s"
+                           TextColor="White"
+                           FontSize="16"
+                           FontAttributes="Bold"
+                           IsVisible="False"
+                           VerticalOptions="Center" />
+                </HorizontalStackLayout>
+            </Border>
+
+            <Border Grid.Column="2"
+                    HeightRequest="34"
+                    Padding="14,0"
+                    BackgroundColor="#CC2E7D32"
+                    StrokeThickness="0"
+                    IsVisible="{Binding Source={x:Reference TimerLabel}, Path=IsVisible}">
+                <Border.StrokeShape>
+                    <!-- 17 = moitié de 34 : pilule 100 % arrondie -->
+                    <RoundRectangle CornerRadius="17" />
+                </Border.StrokeShape>
+                <Label x:Name="TimerLabel"
+                       Text="00:00"
+                       TextColor="White"
+                       FontSize="16"
+                       FontAttributes="Bold"
+                       IsVisible="False"
+                       VerticalOptions="Center" />
+            </Border>
+        </Grid>
+
+        <!--
+            Remplissage du buffer : CENTRÉ sur la fenêtre caméra (message au milieu de
+            l'aperçu, et non collé au bas).
+        -->
+        <VerticalStackLayout x:Name="BufferLoadingOverlay"
+                             Grid.Row="0"
+                             ZIndex="7"
+                             IsVisible="False"
+                             VerticalOptions="Center"
+                             HorizontalOptions="Center">
+            <HorizontalStackLayout Spacing="15" HorizontalOptions="Center">
+                <ActivityIndicator IsRunning="True"
+                                   Color="White"
+                                   WidthRequest="30"
+                                   HeightRequest="30" />
+                <Label Text="Remplissage du buffer..."
+                       TextColor="White"
+                       FontSize="16"
+                       VerticalOptions="Center"
+                       FontAttributes="Bold">
+                    <Label.Shadow>
+                        <Shadow Brush="Black"
+                                Offset="2,2"
+                                Radius="8"
+                                Opacity="0.8" />
+                    </Label.Shadow>
+                </Label>
+            </HorizontalStackLayout>
+            <ProgressBar x:Name="BufferProgressBar"
+                         Progress="0"
+                         ProgressColor="White"
+                         WidthRequest="250"
+                         Margin="0,15,0,0"
+                         HorizontalOptions="Center" />
+            <Label x:Name="BufferProgressLabel"
+                   Text="0%"
                    TextColor="White"
-                   HorizontalTextAlignment="Center" />
-        </Border>
+                   FontSize="14"
+                   HorizontalOptions="Center"
+                   Margin="0,8,0,0">
+                <Label.Shadow>
+                    <Shadow Brush="Black"
+                            Offset="2,2"
+                            Radius="8"
+                            Opacity="0.8" />
+                </Label.Shadow>
+            </Label>
+        </VerticalStackLayout>
+
+        <!--
+            Bandeau d'informations, ancré en BAS de l'aperçu (plus rien flottant au
+            milieu de l'image) : avertissement de cadence puis ligne de statut
+            (appui = diagnostic). Le remplissage du buffer est affiché au centre.
+        -->
+        <VerticalStackLayout x:Name="PreviewInfoPanel"
+                             Grid.Row="0"
+                             ZIndex="6"
+                             VerticalOptions="End"
+                             HorizontalOptions="Fill"
+                             Spacing="8"
+                             Margin="12,0,12,8">
+
+            <!-- (remplissage du buffer : déplacé au centre de la fenêtre caméra) -->
+
+            <!-- (durée d'enregistrement et chronomètre : remontés en HAUT de l'aperçu) -->
+
+            <!-- Avertissement : cadence demandée non tenue par ce capteur -->
+            <Border x:Name="FpsWarningOverlay"
+                    IsVisible="False"
+                    HorizontalOptions="Center"
+                    Padding="12,7"
+                    StrokeThickness="0"
+                    BackgroundColor="#DDB71C1C">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="14" />
+                </Border.StrokeShape>
+                <Label x:Name="FpsWarningLabel"
+                       Text=""
+                       FontSize="12"
+                       TextColor="White"
+                       HorizontalTextAlignment="Center" />
+            </Border>
+
+            <!-- Ligne de statut, tout en bas (appui = diagnostic / journaux) -->
+            <Label x:Name="StatusLabel"
+                   Text="Aperçu en direct"
+                   TextColor="White"
+                   FontSize="14"
+                   FontAttributes="Bold"
+                   HorizontalOptions="Center"
+                   Margin="0"
+                   Padding="15,4">
+                <Label.Shadow>
+                    <Shadow Brush="Black"
+                            Offset="2,2"
+                            Radius="8"
+                            Opacity="0.9" />
+                </Label.Shadow>
+                <Label.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnStatusTapped" />
+                </Label.GestureRecognizers>
+            </Label>
+        </VerticalStackLayout>
 
         <!-- Overlay démarrage application -->
         <Grid x:Name="StartupOverlay"
@@ -107,165 +210,59 @@
             </VerticalStackLayout>
         </Grid>
 
-        <!-- Overlay de chargement du buffer -->
-        <VerticalStackLayout x:Name="BufferLoadingOverlay"
-                            Grid.Row="0"
-                            IsVisible="False"
-                            VerticalOptions="Start"
-                            HorizontalOptions="Center"
-                            Padding="20,30,20,30">
-            <HorizontalStackLayout Spacing="15" HorizontalOptions="Center">
-                <ActivityIndicator IsRunning="True"
-                                 Color="White"
-                                 WidthRequest="30"
-                                 HeightRequest="30" />
-                <Label Text="Remplissage du buffer..."
-                       TextColor="White"
-                       FontSize="16"
-                       VerticalOptions="Center"
-                       FontAttributes="Bold">
-                    <Label.Shadow>
-                        <Shadow Brush="Black"
-                                Offset="2,2"
-                                Radius="8"
-                                Opacity="0.8" />
-                    </Label.Shadow>
-                </Label>
-            </HorizontalStackLayout>
-            <ProgressBar x:Name="BufferProgressBar"
-                        Progress="0"
-                        ProgressColor="White"
-                        WidthRequest="250"
-                        Margin="0,15,0,0"
-                        HorizontalOptions="Center" />
-            <Label x:Name="BufferProgressLabel"
-                   Text="0%"
-                   TextColor="White"
-                   FontSize="14"
-                   HorizontalOptions="Center"
-                   Margin="0,8,0,0">
-                <Label.Shadow>
-                    <Shadow Brush="Black"
-                            Offset="2,2"
-                            Radius="8"
-                            Opacity="0.8" />
-                </Label.Shadow>
-            </Label>
-        </VerticalStackLayout>
-
-        <!-- Chronomètre -->
-        <Border Grid.Row="0"
-                HorizontalOptions="End"
-                VerticalOptions="Start"
-                Margin="10"
-                BackgroundColor="#CC000000"
-                StrokeThickness="0"
-                IsVisible="{Binding Source={x:Reference TimerLabel}, Path=IsVisible}">
-            <Border.StrokeShape>
-                <RoundRectangle CornerRadius="8" />
-            </Border.StrokeShape>
-            <Label x:Name="TimerLabel"
-                   Text="00:00"
-                   TextColor="White"
-                   FontSize="20"
-                   FontAttributes="Bold"
-                   IsVisible="False"
-                   Padding="10" />
-        </Border>
-
-        <!-- Timer d'enregistrement -->
-        <Border Grid.Row="0"
-                HorizontalOptions="Start"
-                VerticalOptions="Start"
-                Margin="10"
-                BackgroundColor="#CCE53935"
-                StrokeThickness="0"
-                IsVisible="{Binding Source={x:Reference RecordingDurationLabel}, Path=IsVisible}">
-            <Border.StrokeShape>
-                <RoundRectangle CornerRadius="8" />
-            </Border.StrokeShape>
-            <HorizontalStackLayout Spacing="8" Padding="10">
-                <Label Text="🔴"
-                       FontSize="16"
-                       VerticalOptions="Center" />
-                <Label x:Name="RecordingDurationLabel"
-                       Text="0s"
-                       TextColor="White"
-                       FontSize="18"
-                       FontAttributes="Bold"
-                       IsVisible="False"
-                       VerticalOptions="Center" />
-            </HorizontalStackLayout>
-        </Border>
-
-        <!-- Overlay d'information -->
-        <Label x:Name="StatusLabel"
-               Grid.Row="0"
-               Text="Aperçu en direct"
-               TextColor="White"
-               FontSize="14"
-               FontAttributes="Bold"
-               HorizontalOptions="Center"
-               VerticalOptions="End"
-               Margin="0,0,0,86"
-               Padding="15,8">
-            <Label.Shadow>
-                <Shadow Brush="Black"
-                        Offset="2,2"
-                        Radius="8"
-                        Opacity="0.9" />
-            </Label.Shadow>
-            <Label.GestureRecognizers>
-                <!-- Appui sur la ligne de statut = diagnostic (logs) -->
-                <TapGestureRecognizer Tapped="OnStatusTapped" />
-            </Label.GestureRecognizers>
-        </Label>
-
         <!-- Panneau de contrôle COMPACT -->
         <Grid x:Name="ControlPanel"
               Grid.Row="1"
-              Padding="15,15,15,20"
+              Padding="15,18,15,40"
               RowDefinitions="Auto,Auto,Auto"
               ColumnDefinitions="*,*,*,*,*"
               BackgroundColor="#455A64"
               ColumnSpacing="8"
-              RowSpacing="20">
+              RowSpacing="0">
 
-            <!-- Ligne 1: Slider de délai -->
-            <Label Text="Délai:"
-                   Grid.Row="0"
-                   Grid.Column="0"
-                   FontSize="14"
-                   FontAttributes="Bold"
-                   TextColor="White"
-                   VerticalOptions="Center"
-                   Margin="0,5,0,0" />
+            <!--
+                Ligne 1 : bloc Délai. Respiration de part et d'autre :
+                   - au-dessus : Padding haut du panneau = 18 dp (aperçu -> bloc Délai),
+                     soit la moitié des 36 dp précédents, jugés trop hauts ;
+                   - en dessous : marge basse de la ligne = 40 dp (bloc Délai -> boutons).
+                Le RowSpacing du panneau est à 0 pour que l'écart du dessous ne s'applique
+                pas aussi sous les boutons (3e ligne = Picker caché, hauteur nulle).
+            -->
+            <Grid Grid.Row="0"
+                  Grid.Column="0"
+                  Grid.ColumnSpan="5"
+                  ColumnDefinitions="Auto,*,Auto"
+                  ColumnSpacing="8"
+                  Margin="0,0,0,40">
 
-            <Slider x:Name="DelaySlider"
-                    Grid.Row="0"
-                    Grid.Column="1"
-                    Grid.ColumnSpan="3"
-                    Minimum="1"
-                    Maximum="20"
-                    Value="5"
-                    ValueChanged="OnDelayChanged"
-                    DragCompleted="OnDelayDragCompleted"
-                    MinimumTrackColor="White"
-                    MaximumTrackColor="#90A4AE"
-                    ThumbColor="White"
-                    VerticalOptions="Center"
-                    Margin="0,5,0,0" />
+                <Label Text="Délai:"
+                       Grid.Column="0"
+                       FontSize="14"
+                       FontAttributes="Bold"
+                       TextColor="White"
+                       VerticalOptions="Center" />
 
-            <Label x:Name="DelayLabel"
-                   Grid.Row="0"
-                   Grid.Column="4"
-                   Text="5s"
-                   FontSize="16"
-                   FontAttributes="Bold"
-                   TextColor="White"
-                   VerticalOptions="Center"
-                   HorizontalTextAlignment="Center"
-                   Margin="0,5,0,0" />
+                <Slider x:Name="DelaySlider"
+                        Grid.Column="1"
+                        Minimum="1"
+                        Maximum="20"
+                        Value="5"
+                        ValueChanged="OnDelayChanged"
+                        DragCompleted="OnDelayDragCompleted"
+                        MinimumTrackColor="White"
+                        MaximumTrackColor="#90A4AE"
+                        ThumbColor="White"
+                        VerticalOptions="Center" />
+
+                <Label x:Name="DelayLabel"
+                       Grid.Column="2"
+                       Text="5s"
+                       FontSize="16"
+                       FontAttributes="Bold"
+                       TextColor="White"
+                       VerticalOptions="Center"
+                       HorizontalTextAlignment="Center" />
+            </Grid>
 
             <!-- Ligne 2: Boutons ronds d'action -->
             <VerticalStackLayout Grid.Row="1"
@@ -374,6 +371,29 @@
                                HorizontalTextAlignment="Center" />
                     </VerticalStackLayout>
 
+                    <!-- Bascule caméra avant / arrière -->
+                    <VerticalStackLayout Spacing="0">
+                        <Border WidthRequest="59"
+                               HeightRequest="59"
+                               StrokeThickness="0"
+                               BackgroundColor="Transparent">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="29" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnSwitchCameraClicked" />
+                            </Border.GestureRecognizers>
+                            <Image Source="interv.png"
+                                   WidthRequest="59"
+                                   HeightRequest="59"
+                                   Aspect="AspectFill" />
+                        </Border>
+                        <Label Text="Caméra"
+                               FontSize="11"
+                               TextColor="White"
+                               Margin="0,8,0,0"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
 
                 </FlexLayout>
             </VerticalStackLayout>
@@ -402,9 +422,13 @@
         <Grid x:Name="FpsPopup"
               Grid.Row="0"
               Grid.RowSpan="2"
+              RowDefinitions="*,Auto"
               IsVisible="False"
               ZIndex="20">
-            <BoxView BackgroundColor="#AA000000"
+            <!-- Même traitement que la carte d'enregistrement : voile léger limité à la
+                 zone caméra, le panneau du bas restant visible. -->
+            <BoxView Grid.Row="0"
+                     BackgroundColor="#40000000"
                      HorizontalOptions="Fill"
                      VerticalOptions="Fill">
                 <BoxView.GestureRecognizers>
@@ -412,14 +436,15 @@
                 </BoxView.GestureRecognizers>
             </BoxView>
 
-            <Border HorizontalOptions="Center"
+            <Border Grid.Row="0"
+                    HorizontalOptions="Center"
                     VerticalOptions="Center"
                     WidthRequest="280"
-                    BackgroundColor="White"
+                    BackgroundColor="#E6FFFFFF"
                     StrokeThickness="0"
                     Padding="28,32,28,24">
                 <Border.StrokeShape>
-                    <RoundRectangle CornerRadius="24" />
+                    <RoundRectangle CornerRadius="26" />
                 </Border.StrokeShape>
                 <Border.Shadow>
                     <Shadow Brush="#66000000"
@@ -443,9 +468,11 @@
                     <Border x:Name="FpsOption30"
                             BackgroundColor="#455A64"
                             StrokeThickness="0"
-                            Padding="0,14">
+                            HeightRequest="48"
+                            Padding="0,0">
                         <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="14" />
+                            <!-- 24 = moitié de 48 : pilule 100 % arrondie -->
+                            <RoundRectangle CornerRadius="24" />
                         </Border.StrokeShape>
                         <Border.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnFpsPopupItemClicked" CommandParameter="30" />
@@ -454,6 +481,7 @@
                                FontSize="16"
                                FontAttributes="Bold"
                                TextColor="White"
+                               VerticalOptions="Center"
                                HorizontalTextAlignment="Center"
                                HorizontalOptions="Fill" />
                     </Border>
@@ -462,9 +490,11 @@
                     <Border x:Name="FpsOption60"
                             BackgroundColor="#455A64"
                             StrokeThickness="0"
-                            Padding="0,14">
+                            HeightRequest="48"
+                            Padding="0,0">
                         <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="14" />
+                            <!-- 24 = moitié de 48 : pilule 100 % arrondie -->
+                            <RoundRectangle CornerRadius="24" />
                         </Border.StrokeShape>
                         <Border.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnFpsPopupItemClicked" CommandParameter="60" />
@@ -473,6 +503,7 @@
                                FontSize="16"
                                FontAttributes="Bold"
                                TextColor="White"
+                               VerticalOptions="Center"
                                HorizontalTextAlignment="Center"
                                HorizontalOptions="Fill" />
                     </Border>
@@ -481,9 +512,11 @@
                     <Border x:Name="FpsOption120"
                             BackgroundColor="#455A64"
                             StrokeThickness="0"
-                            Padding="0,14">
+                            HeightRequest="48"
+                            Padding="0,0">
                         <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="14" />
+                            <!-- 24 = moitié de 48 : pilule 100 % arrondie -->
+                            <RoundRectangle CornerRadius="24" />
                         </Border.StrokeShape>
                         <Border.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnFpsPopupItemClicked" CommandParameter="120" />
@@ -492,6 +525,7 @@
                                FontSize="16"
                                FontAttributes="Bold"
                                TextColor="White"
+                               VerticalOptions="Center"
                                HorizontalTextAlignment="Center"
                                HorizontalOptions="Fill" />
                     </Border>
@@ -500,9 +534,11 @@
                     <Border x:Name="FpsOption240"
                             BackgroundColor="#455A64"
                             StrokeThickness="0"
-                            Padding="0,14">
+                            HeightRequest="48"
+                            Padding="0,0">
                         <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="14" />
+                            <!-- 24 = moitié de 48 : pilule 100 % arrondie -->
+                            <RoundRectangle CornerRadius="24" />
                         </Border.StrokeShape>
                         <Border.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnFpsPopupItemClicked" CommandParameter="240" />
@@ -511,9 +547,19 @@
                                FontSize="16"
                                FontAttributes="Bold"
                                TextColor="White"
+                               VerticalOptions="Center"
                                HorizontalTextAlignment="Center"
                                HorizontalOptions="Fill" />
                     </Border>
+
+                    <!-- Légende affichée seulement si une cadence est grisée -->
+                    <Label x:Name="FpsPopupHint"
+                           Text="Grisé : non pris en charge par cette caméra"
+                           FontSize="11"
+                           TextColor="#77808A"
+                           HorizontalTextAlignment="Center"
+                           HorizontalOptions="Fill"
+                           IsVisible="False" />
 
                 </VerticalStackLayout>
             </Border>
@@ -523,25 +569,33 @@
         <Grid x:Name="RecordingSavedPopup"
               Grid.Row="0"
               Grid.RowSpan="2"
+              RowDefinitions="*,Auto"
               IsVisible="False"
               ZIndex="20">
-            <!-- Couche flou simulé : fond sombre + grain blanc -->
-            <BoxView BackgroundColor="#AA000000"
-                     HorizontalOptions="Fill"
-                     VerticalOptions="Fill" />
-            <BoxView BackgroundColor="#22FFFFFF"
+            <!--
+                Voile limité à la ZONE CAMÉRA (ligne 0) : le panneau du bas (Délai,
+                boutons) reste visible et utilisable. Pas de capture d'aperçu : une
+                image figée en basse définition donnait un arrêt sur image.
+            -->
+            <BoxView Grid.Row="0"
+                     BackgroundColor="#40000000"
                      HorizontalOptions="Fill"
                      VerticalOptions="Fill" />
 
-            <!-- Carte centrale -->
-            <Border HorizontalOptions="Center"
+            <!--
+                Carte centrale : blanche translucide, coins arrondis, seul le bouton OK
+                est vert. Message temporaire (5 s succès / 8 s échec) ou fermé au OK.
+            -->
+            <Border x:Name="RecordingSavedCard"
+                    Grid.Row="0"
+                    HorizontalOptions="Center"
                     VerticalOptions="Center"
                     WidthRequest="300"
-                    BackgroundColor="#E8FFFFFF"
+                    BackgroundColor="#E6FFFFFF"
                     StrokeThickness="0"
-                    Padding="28,32,28,24">
+                    Padding="24,26,24,22">
                 <Border.StrokeShape>
-                    <RoundRectangle CornerRadius="24" />
+                    <RoundRectangle CornerRadius="26" />
                 </Border.StrokeShape>
                 <Border.Shadow>
                     <Shadow Brush="#66000000"
@@ -549,21 +603,25 @@
                             Radius="32"
                             Opacity="0.55" />
                 </Border.Shadow>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnRecordingSavedPopupOkClicked" />
+                </Border.GestureRecognizers>
 
-                <VerticalStackLayout Spacing="16" HorizontalOptions="Fill">
+                <VerticalStackLayout Spacing="12" HorizontalOptions="Fill">
 
-                    <!-- Icône succès -->
-                    <Label x:Name="RecordingSuccessIcon"
-                           Text="✅"
-                           FontSize="48"
-                           HorizontalTextAlignment="Center"
-                           HorizontalOptions="Fill"
+                    <!-- Icône succès : picto valid.png -->
+                    <Image x:Name="RecordingSuccessIcon"
+                           Source="valid.png"
+                           WidthRequest="64"
+                           HeightRequest="64"
+                           Aspect="AspectFit"
+                           HorizontalOptions="Center"
                            IsVisible="True" />
 
                     <!-- Icône échec -->
                     <Label x:Name="RecordingFailIcon"
                            Text="❌"
-                           FontSize="48"
+                           FontSize="40"
                            HorizontalTextAlignment="Center"
                            HorizontalOptions="Fill"
                            IsVisible="False" />
@@ -580,35 +638,39 @@
                     <!-- Sous-titre -->
                     <Label x:Name="RecordingSavedSubtitleLabel"
                            Text="Vidéo sauvegardée dans la galerie"
-                           FontSize="14"
+                           FontSize="13"
                            TextColor="#555566"
                            HorizontalTextAlignment="Center"
                            HorizontalOptions="Fill" />
 
-                    <!-- Nom du fichier -->
+                    <!-- Nom du fichier (pilule 100 % arrondie) -->
                     <Border x:Name="RecordingSavedFileBorder"
-                            BackgroundColor="#12000000"
+                            BackgroundColor="#14000000"
                             StrokeThickness="0"
-                            Padding="12,8">
+                            HeightRequest="34"
+                            Padding="16,0">
                         <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="10" />
+                            <!-- 17 = moitié de 34 -->
+                            <RoundRectangle CornerRadius="17" />
                         </Border.StrokeShape>
                         <Label x:Name="RecordingSavedFileLabel"
                                Text=""
                                FontSize="12"
                                TextColor="#333344"
+                               VerticalOptions="Center"
                                HorizontalTextAlignment="Center"
                                HorizontalOptions="Fill"
                                LineBreakMode="MiddleTruncation" />
                     </Border>
 
-                    <!-- Bouton OK -->
-                    <Border BackgroundColor="#455A64"
+                    <!-- Bouton OK : pilule 100 % arrondie (24 = moitié de 48) -->
+                    <Border BackgroundColor="#2E7D32"
                             StrokeThickness="0"
-                            Padding="0,14"
-                            Margin="0,8,0,0">
+                            HeightRequest="48"
+                            Padding="0,0"
+                            Margin="0,4,0,0">
                         <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="14" />
+                            <RoundRectangle CornerRadius="24" />
                         </Border.StrokeShape>
                         <Border.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnRecordingSavedPopupOkClicked" />
@@ -617,6 +679,7 @@
                                FontSize="16"
                                FontAttributes="Bold"
                                TextColor="White"
+                               VerticalOptions="Center"
                                HorizontalTextAlignment="Center"
                                HorizontalOptions="Fill" />
                     </Border>

@@ -62,6 +62,7 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         private MediaCodec? _encoder;
         private MediaMuxer? _muxer;
+        private MediaStoreVideoFile? _file;
         private Thread? _thread;
         private volatile bool _running;
         private bool _muxerStarted;
@@ -132,20 +133,22 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 LogCodecCapabilities();
 
-                var directory = new JavaFile(
-                    global::Android.OS.Environment.GetExternalStoragePublicDirectory(
-                        global::Android.OS.Environment.DirectoryDcim),
-                    "Camera");
-                if (!directory.Exists())
+                // Fichier créé par MediaStore (stockage scopé) : l'écriture en chemin
+                // direct dans DCIM échoue en EACCES, notamment quand un fichier homonyme
+                // existe déjà mais reste invisible pour l'application.
+                var displayName = VideoFileNaming.BuildDisplayName(_context, DateTime.Now);
+                var file = MediaStoreVideoFile.Create(_context, displayName);
+                if (file == null)
                 {
-                    directory.Mkdirs();
+                    ReleaseCodec();
+                    Raise("Impossible de créer le fichier vidéo (stockage refusé)");
+                    return false;
                 }
 
-                var fileName = $"DelayCam_{DateTime.Now:dd-MM-yy_HH-mm}_{_captureFps}fps.mp4";
-                var file = new JavaFile(directory, fileName);
-                _outputPath = file.AbsolutePath;
+                _file = file;
+                _outputPath = file.DisplayName;
 
-                _muxer = new MediaMuxer(_outputPath, MuxerOutputType.Mpeg4);
+                _muxer = new MediaMuxer(file.Descriptor.FileDescriptor, MuxerOutputType.Mpeg4);
                 _muxerStarted = false;
                 _trackIndex = -1;
                 _encodedFrames = 0;
@@ -244,23 +247,27 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             ReleaseCodec();
 
-            if (_outputPath != null && new JavaFile(_outputPath).Exists())
-            {
-                if (_encodedFrames == 0)
-                {
-                    // Fichier sans aucune image : illisible dans tous les lecteurs.
-                    try { new JavaFile(_outputPath).Delete(); } catch { }
-                    Raise("Aucune image encodée : fichier supprimé (la caméra n'a rien fourni)");
-                    return null;
-                }
+            var file = _file;
+            _file = null;
 
-                await AddToGallery(_outputPath);
-                Raise($"Vidéo enregistrée : {Path.GetFileName(_outputPath)} ({_encodedFrames} frames, {_droppedFrames} droppées)");
-                return _outputPath;
+            if (file == null)
+            {
+                Raise("Aucun fichier vidéo produit");
+                return null;
             }
 
-            Raise("Aucun fichier vidéo produit");
-            return null;
+            if (_encodedFrames == 0)
+            {
+                // Fichier sans aucune image : illisible dans tous les lecteurs.
+                file.Delete();
+                Raise("Aucune image encodée : fichier supprimé (la caméra n'a rien fourni)");
+                return null;
+            }
+
+            // Publication dans la galerie (is_pending 1 → 0) : remplace le scan média.
+            file.Publish();
+            Raise($"Vidéo enregistrée : {file.DisplayName} ({_encodedFrames} frames, {_droppedFrames} droppées)");
+            return file.DisplayName;
         }
 
         /// <summary>Boucle d'encodage : alimente MediaCodec, vide les sorties, muxe.</summary>
@@ -435,9 +442,10 @@ namespace Delay_Cam.Platforms.Android.Camera
                         break;
                     }
 
-                    // Diagnostic : état de la boucle une fois par seconde.
+                    // Diagnostic : état de la boucle une fois par seconde (Debug seulement :
+                    // pas de formatage en Release, la boucle d'encodage est chaude).
                     long statsMs = global::Android.OS.SystemClock.ElapsedRealtime();
-                    if (statsMs - lastStatsMs >= 1000)
+                    if (AppLog.IsDebugEnabled && statsMs - lastStatsMs >= 1000)
                     {
                         lastStatsMs = statsMs;
                         AppLog.Debug("Encoder",

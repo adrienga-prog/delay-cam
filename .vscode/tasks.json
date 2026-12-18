@@ -48,6 +48,25 @@
             }
         },
         {
+            "label": "dotnet: bundle android (Play)",
+            "detail": "Produit le bundle Android signé (AAB) dans artifacts\\ via scripts/Build-AndroidBundle.ps1. Nécessite Signing.props (scripts/New-AndroidKeystore.ps1).",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/scripts/Build-AndroidBundle.ps1"
+            ],
+            "problemMatcher": "$msCompile",
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
             "label": "dotnet: build windows (Debug)",
             "detail": "Compile la maquette Windows (net10.0-windows10.0.19041.0), utilisée par la configuration F5 « Delay Cam — Windows (maquette) ».",
             "type": "process",

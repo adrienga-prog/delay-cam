@@ -15,19 +15,18 @@ namespace Delay_Cam.Platforms.Android.Camera
         public static int I420Size(int width, int height) => width * height * 3 / 2;
 
         /// <summary>
-        /// Réduit l'image source vers un buffer I420 packé de
-        /// <paramref name="dstWidth"/>×<paramref name="dstHeight"/>.
-        /// <paramref name="rowScratch"/> doit faire au moins
-        /// (largeurSource-1)*pixelStride+1 octets.
-        /// </summary>
-        /// <summary>
-        /// Réduit l'image source en I420 (aperçu / buffer de délai).
+        /// Réduit l'image source en I420 packé de
+        /// <paramref name="dstWidth"/>×<paramref name="dstHeight"/> (aperçu / buffer de délai).
         ///
         /// Même principe que <see cref="CopyToI420"/> : **un seul accès JNI par plan**
         /// (les accès ligne par ligne verrouillaient le buffer graphique à chaque appel et
         /// coûtaient des dizaines de ms par frame, au détriment de la cadence
         /// d'enregistrement), puis échantillonnage en mémoire managée.
         /// </summary>
+        /// <param name="source">Image caméra source (YUV_420_888).</param>
+        /// <param name="dstWidth">Largeur du buffer I420 de destination.</param>
+        /// <param name="dstHeight">Hauteur du buffer I420 de destination.</param>
+        /// <param name="destination">Buffer I420 packé à remplir (au moins <see cref="I420Size"/> octets).</param>
         /// <param name="scratch">Tampon de travail, au moins la taille du plus grand plan.</param>
         public static bool DownscaleToI420(
             AndroidImage source,
@@ -81,10 +80,15 @@ namespace Delay_Cam.Platforms.Android.Camera
             int pixelStride = plane.PixelStride;
             if (rowStride <= 0 || pixelStride <= 0) return false;
 
+            // Le buffer d'un plan peut arriver avec une position non nulle — et surtout,
+            // une lecture précédente du MÊME plan (copie d'aperçu puis copie d'encodage de
+            // la même image) laisse la position en fin de buffer. On repart donc de 0
+            // AVANT de mesurer : sinon `remaining` vaut 0 et toutes les frames sont jetées
+            // (enregistrement à 0 image, fichier supprimé → « échec de l'enregistrement »).
+            buffer.Position(0);
             int remaining = buffer.Remaining();
             if (remaining <= 0 || remaining > scratch.Length) return false;
 
-            buffer.Position(0);
             buffer.Get(scratch, 0, remaining);
 
             int write = destinationOffset;
@@ -166,10 +170,13 @@ namespace Delay_Cam.Platforms.Android.Camera
             int pixelStride = plane.PixelStride;
             if (rowStride <= 0 || pixelStride <= 0) return false;
 
+            // Idem pour la copie pleine résolution : la copie d'aperçu a déjà consommé
+            // ces plans, donc `Remaining()` vaudrait 0 et CHAQUE frame serait jetée
+            // (enregistrement à 0 image). On repositionne avant de mesurer.
+            buffer.Position(0);
             int remaining = buffer.Remaining();
             if (remaining <= 0 || remaining > scratch.Length) return false;
 
-            buffer.Position(0);
             buffer.Get(scratch, 0, remaining);
 
             int write = destinationOffset;

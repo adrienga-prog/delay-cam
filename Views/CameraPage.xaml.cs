@@ -14,6 +14,7 @@ namespace Delay_Cam.Views
     public partial class CameraPage : ContentPage
     {
         private bool _isRunning;
+        private int _delayedModeGeneration;
         private int _delaySeconds = 5;
         private int _previousDelay = 5;
 
@@ -148,6 +149,18 @@ namespace Delay_Cam.Views
         private void OnCameraStatusChanged(object? sender, string status)
         {
             LogService.Info("CameraPipeline", status);
+
+            // Les fins d'enregistrement sont déjà annoncées par la carte temporaire :
+            // les répéter dans la ligne de statut créait un doublon qui restait collé au
+            // bas de l'aperçu. Le journal, lui, conserve tout.
+            if (status.StartsWith("Vidéo enregistrée", StringComparison.OrdinalIgnoreCase)
+                || status.StartsWith("Vidéo sauvegardée", StringComparison.OrdinalIgnoreCase)
+                || status.StartsWith("Ralenti enregistré", StringComparison.OrdinalIgnoreCase))
+            {
+                UpdateStatus(string.Empty);
+                return;
+            }
+
             UpdateStatus(status);
         }
 
@@ -162,7 +175,13 @@ namespace Delay_Cam.Views
             UpdateStatus(string.Empty);
         }
 
-        private void OnCameraCapabilitiesChanged(object? sender, EventArgs e) => UpdateFpsWarning();
+        private void OnCameraCapabilitiesChanged(object? sender, EventArgs e)
+        {
+            // La caméra active a changé (bascule, réouverture) : le maximum tenable aussi,
+            // donc le menu FPS et l'avertissement doivent être rafraîchis.
+            UpdateFpsWarning();
+            UpdateFpsPopupSelection();
+        }
 
         /// <summary>
         /// Le matériel ne tient pas la cadence demandée : le moteur l'a ramenée à une
@@ -360,7 +379,10 @@ namespace Delay_Cam.Views
                     {
                         double density = DeviceDisplay.Current.MainDisplayInfo.Density;
                         double navBarDp = navBarInsets.Bottom / (density <= 0 ? 1 : density);
-                        ControlPanel.Padding = new Thickness(15, 15, 15, 20 + navBarDp);
+                        // 18 dp en haut (aperçu -> bloc Délai) et 40 dp en bas : les
+                        // boutons restent à distance de la barre de navigation, qui
+                        // s'ajoute encore via navBarDp.
+                        ControlPanel.Padding = new Thickness(15, 18, 15, 40 + navBarDp);
                     }
                 }
             }
@@ -461,7 +483,8 @@ namespace Delay_Cam.Views
 
         private async Task StartDelayedModeAsync()
         {
-            LogService.Info("CameraPage", "Activation du mode différé");
+            int generation = ++_delayedModeGeneration;
+            LogService.Info("CameraPage", $"Activation du mode différé (génération {generation}, délai {_delaySeconds}s)");
 
             _isRunning = true;
             _previousDelay = _delaySeconds;
@@ -485,6 +508,19 @@ namespace Delay_Cam.Views
 
             await Task.Delay(Math.Max(1, _delaySeconds) * 1000);
 
+            // L'utilisateur a pu appuyer sur « Arrêter » PENDANT le remplissage du buffer :
+            // StopDelayedMode() a alors invalidé cette génération. Sans ce garde, la suite
+            // s'exécutait quand même : chrono vert qui tourne, alors que le bouton est
+            // revenu sur play.png et que le délai est à 0 (bug constaté).
+            if (generation != _delayedModeGeneration || !_isRunning)
+            {
+                _isBufferFilling = false;
+                LogService.Warning("CameraPage",
+                    $"Démarrage du mode différé abandonné (génération {generation} obsolète) : " +
+                    "le chrono n'est pas démarré");
+                return;
+            }
+
             _isBufferFilling = false;
 
             MainThread.BeginInvokeOnMainThread(() =>
@@ -497,14 +533,17 @@ namespace Delay_Cam.Views
             _timer = new System.Threading.Timer(UpdateTimer, null, 0, 200);
 
             UpdateStatus($"En cours (délai: {_delaySeconds}s)");
-            LogService.Success("CameraPage", "Mode différé activé");
+            LogService.Success("CameraPage",
+                $"Mode différé activé, chrono démarré (génération {generation})");
         }
 
         private void StopDelayedMode()
         {
-            LogService.Info("CameraPage", "Retour à l'aperçu direct");
-
             _isRunning = false;
+            _delayedModeGeneration++;   // invalide tout démarrage encore en attente
+
+            LogService.Info("CameraPage",
+                $"Retour à l'aperçu direct (génération {_delayedModeGeneration})");
 
             _timer?.Dispose();
             _timer = null;
@@ -547,6 +586,14 @@ namespace Delay_Cam.Views
 
         private void UpdateTimer(object? state)
         {
+            // Sécurité : si le mode différé a été arrêté entre deux ticks, le chrono ne
+            // doit ni afficher une durée ni rester visible.
+            if (!_isRunning)
+            {
+                MainThread.BeginInvokeOnMainThread(() => TimerLabel.IsVisible = false);
+                return;
+            }
+
             var elapsed = DateTime.Now - _startTime;
             string text = $"{elapsed:hh\\:mm\\:ss}";
 
@@ -565,6 +612,18 @@ namespace Delay_Cam.Views
         {
             if (e is TappedEventArgs tapped && tapped.Parameter is string parameter && int.TryParse(parameter, out int fps))
             {
+                int max = CameraView.MaxSupportedFps;
+
+                // Cadence grisée : on ne fait STRICTEMENT rien — pas d'application, pas de
+                // message, et surtout pas de fermeture du menu (l'appui est consommé par la
+                // pastille). On garde une trace dans le journal pour le diagnostic.
+                if (max > 0 && fps > max)
+                {
+                    LogService.Info("CameraPage",
+                        $"{fps} fps ignoré : non pris en charge par cette caméra (max {max} fps)");
+                    return;
+                }
+
                 ApplyFpsSelection(fps);
             }
 
@@ -596,17 +655,45 @@ namespace Delay_Cam.Views
             UpdateFpsWarning();
         }
 
+        /// <summary>
+        /// État des options du menu FPS : la cadence retenue est en bleu-gris foncé, les
+        /// autres en gris clair, et celles que le capteur actif ne tient pas sont
+        /// **grisées** (fond gris + opacité réduite) et refusées au toucher.
+        /// </summary>
         private void UpdateFpsPopupSelection()
         {
-            var selected = Color.FromArgb("#455A64");
-            var unselected = Color.FromArgb("#90A4AE");
+            int max = CameraView.MaxSupportedFps;
 
             MainThread.BeginInvokeOnMainThread(() =>
             {
-                FpsOption30.BackgroundColor = _selectedFps == 30 ? selected : unselected;
-                FpsOption60.BackgroundColor = _selectedFps == 60 ? selected : unselected;
-                FpsOption120.BackgroundColor = _selectedFps == 120 ? selected : unselected;
-                FpsOption240.BackgroundColor = _selectedFps == 240 ? selected : unselected;
+                bool anyDisabled = false;
+
+                Apply(FpsOption30, 30);
+                Apply(FpsOption60, 60);
+                Apply(FpsOption120, 120);
+                Apply(FpsOption240, 240);
+
+                FpsPopupHint.IsVisible = anyDisabled;
+
+                void Apply(Border option, int fps)
+                {
+                    bool supported = max <= 0 || fps <= max;
+                    if (!supported) anyDisabled = true;
+
+                    bool selected = _selectedFps == fps;
+
+                    option.Opacity = supported ? 1.0 : 0.4;
+                    option.BackgroundColor = Color.FromArgb(
+                        supported
+                            ? (selected ? "#455A64" : "#90A4AE")
+                            : "#B0BEC5");
+
+                    // La pastille grisée reste SENSIBLE : elle consomme le toucher (sinon il
+                    // traverserait jusqu'au fond de la popup, qui la refermerait). C'est
+                    // OnFpsPopupItemClicked qui ignore l'appui, sans rien fermer.
+                    option.IsEnabled = true;
+                    option.InputTransparent = false;
+                }
             });
         }
 
@@ -721,14 +808,22 @@ namespace Delay_Cam.Views
 
         private Task ShowRecordingSavedPopup(string fileName, bool success = true, string? errorMessage = null)
         {
+            // Une nouvelle capture peut se terminer avant que l'utilisateur n'ait cliqué
+            // sur OK : on libère l'attente précédente pour ne pas laisser de tâche orpheline.
+            _recordingSavedPopupTcs?.TrySetResult(true);
             _recordingSavedPopupTcs = new TaskCompletionSource<bool>();
 
             MainThread.BeginInvokeOnMainThread(() =>
             {
                 RecordingSuccessIcon.IsVisible = success;
                 RecordingFailIcon.IsVisible = !success;
+
+                // Carte blanche quasi opaque (90 %) : lisible sur l'aperçu, le panneau du
+                // bas restant visible (le voile ne couvre que la zone caméra).
+                RecordingSavedCard.BackgroundColor = Color.FromArgb("#E6FFFFFF");
+
                 RecordingSavedTitleLabel.Text = success ? "Enregistrement terminé" : "Échec de l'enregistrement";
-                RecordingSavedTitleLabel.TextColor = success ? Color.FromArgb("#1A1A2E") : Color.FromArgb("#C62828");
+                RecordingSavedTitleLabel.TextColor = Color.FromArgb(success ? "#1A1A2E" : "#C62828");
                 RecordingSavedSubtitleLabel.Text = success
                     ? "Vidéo sauvegardée dans la galerie"
                     : (errorMessage ?? "Une erreur est survenue");
@@ -737,13 +832,21 @@ namespace Delay_Cam.Views
                 RecordingSavedPopup.IsVisible = true;
             });
 
+            // La carte reste affichée jusqu'à l'appui sur OK (demande explicite) : plus de
+            // fermeture automatique, le message ne disparaît jamais tout seul.
             return _recordingSavedPopupTcs.Task;
         }
 
         private void OnRecordingSavedPopupOkClicked(object? sender, EventArgs e)
         {
-            MainThread.BeginInvokeOnMainThread(() => RecordingSavedPopup.IsVisible = false);
+            MainThread.BeginInvokeOnMainThread(HideRecordingSavedPopup);
             _recordingSavedPopupTcs?.TrySetResult(true);
+        }
+
+        /// <summary>Ferme la carte.</summary>
+        private void HideRecordingSavedPopup()
+        {
+            RecordingSavedPopup.IsVisible = false;
         }
 
         private void UpdateStatus(string message, bool autoClear = false)

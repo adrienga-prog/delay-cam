@@ -20,17 +20,28 @@
     -->
     <PropertyGroup>
         <AppVersionMajor>0</AppVersionMajor>
-        <AppVersionMinor>7</AppVersionMinor>
-        <AppVersionPatch>8</AppVersionPatch>
-        <AppVersionStage>alpha</AppVersionStage>
+        <AppVersionMinor>9</AppVersionMinor>
+        <AppVersionPatch>0</AppVersionPatch>
+        <AppVersionStage>beta</AppVersionStage>
         <AppVersionStageNumber>1</AppVersionStageNumber>
 
         <AppVersionCore>$(AppVersionMajor).$(AppVersionMinor).$(AppVersionPatch)</AppVersionCore>
         <AppVersionSuffix Condition="'$(AppVersionStage)' != ''">-$(AppVersionStage).$(AppVersionStageNumber)</AppVersionSuffix>
         <ApplicationDisplayVersion>$(AppVersionCore)$(AppVersionSuffix)</ApplicationDisplayVersion>
 
-        <!-- versionCode Android strictement croissant : 0.3.0 -> 300 -->
-        <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($(AppVersionMajor), 10000)), $([MSBuild]::Multiply($(AppVersionMinor), 100)))), $(AppVersionPatch)))</ApplicationVersion>
+        <!--
+            versionCode Android strictement croissant : 0.3.0 -> 300.
+
+            AppVersionCodeOverride force le versionCode sans toucher à la version
+            affichée : utile si une version déjà publiée sur Google Play utilise une
+            numérotation plus élevée (une mise à jour est refusée avec un code
+            inférieur ou déjà utilisé) :
+              dotnet publish ... -p:AppVersionCodeOverride=1024
+        -->
+        <AppVersionCodeComputed>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($(AppVersionMajor), 10000)), $([MSBuild]::Multiply($(AppVersionMinor), 100)))), $(AppVersionPatch)))</AppVersionCodeComputed>
+
+        <ApplicationVersion Condition="'$(AppVersionCodeOverride)' != ''">$(AppVersionCodeOverride)</ApplicationVersion>
+        <ApplicationVersion Condition="'$(AppVersionCodeOverride)' == ''">$(AppVersionCodeComputed)</ApplicationVersion>
 
         <Version>$(ApplicationDisplayVersion)</Version>
         <InformationalVersion>$(ApplicationDisplayVersion)</InformationalVersion>

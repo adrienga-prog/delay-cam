@@ -4,8 +4,14 @@
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.INTERNET" />
 	<uses-permission android:name="android.permission.CAMERA" />
-	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+	<!--
+		Écriture dans DCIM/Camera : la permission n'est utile (et n'existe) que
+		jusqu'à Android 9 (API 28). À partir d'Android 10, l'application crée ses
+		propres fichiers multimédia dans le dossier public sans permission, et
+		Google Play refuse les permissions de stockage déclarées au-delà d'API 28
+		pour une cible 36 (elles sont de toute façon ignorées).
+	-->
+	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 	<uses-feature android:name="android.hardware.camera" android:required="true" />
 	<uses-feature android:name="android.hardware.camera.front" android:required="false" />
 </manifest>

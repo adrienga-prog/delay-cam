@@ -53,6 +53,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         private long _diagMaxGapUs;
         private long _framesDrained;
         private string? _outputPath;
+        private MediaStoreVideoFile? _file;
 
         public HighSpeedSurfaceEncoder(int width, int height, int captureFps, int orientationHint)
         {
@@ -155,17 +156,21 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _lastPtsUs = 0;
                 _slowScale = Math.Max(1d, (double)_captureFps / _playbackFps);
 
-                var directory = new JavaFile(
-                    global::Android.OS.Environment.GetExternalStoragePublicDirectory(
-                        global::Android.OS.Environment.DirectoryDcim),
-                    "Camera");
-                if (!directory.Exists()) directory.Mkdirs();
+                // Fichier créé par MediaStore (stockage scopé) : même raison que pour
+                // VideoEncoder, l'écriture en chemin direct dans DCIM peut être refusée.
+                var context = global::Android.App.Application.Context;
+                var displayName = VideoFileNaming.BuildDisplayName(context, DateTime.Now, "ralenti");
+                var mediaFile = MediaStoreVideoFile.Create(context, displayName);
+                if (mediaFile == null)
+                {
+                    AppLog.Error("HS", "Création du fichier vidéo impossible (stockage refusé)");
+                    return false;
+                }
 
-                var file = new JavaFile(directory,
-                    $"DelayCam_{DateTime.Now:dd-MM-yy_HH-mm}_{_captureFps}fps_ralenti.mp4");
-                _outputPath = file.AbsolutePath;
+                _file = mediaFile;
+                _outputPath = mediaFile.DisplayName;
 
-                _muxer = new MediaMuxer(_outputPath, MuxerOutputType.Mpeg4);
+                _muxer = new MediaMuxer(mediaFile.Descriptor.FileDescriptor, MuxerOutputType.Mpeg4);
                 _muxerStarted = false;
                 _trackIndex = -1;
                 _recording = true;
@@ -204,7 +209,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                 Thread.Sleep(30);
             }
 
-            string? path = _outputPath;
+            var file = _file;
+            _file = null;
 
             if (_muxerStarted)
             {
@@ -218,29 +224,16 @@ namespace Delay_Cam.Platforms.Android.Camera
             _trackIndex = -1;
             _outputPath = null;
 
-            if (path != null && new JavaFile(path).Exists() && _sampleIndex > 0)
+            if (file != null && _sampleIndex > 0)
             {
-                Raise($"Ralenti enregistré : {System.IO.Path.GetFileName(path)} " +
+                // Publication dans la galerie (is_pending 1 → 0) : remplace le scan média.
+                file.Publish();
+                Raise($"Ralenti enregistré : {file.DisplayName} " +
                       $"({_sampleIndex} images, ×{(double)_captureFps / _playbackFps:0.#})");
-
-                try
-                {
-                    MediaScannerConnection.ScanFile(
-                        global::Android.App.Application.Context,
-                        [path],
-                        ["video/mp4"],
-                        null);
-                }
-                catch { }
-
-                return path;
+                return file.DisplayName;
             }
 
-            if (path != null && new JavaFile(path).Exists())
-            {
-                try { new JavaFile(path).Delete(); } catch { }
-            }
-
+            file?.Delete();
             Raise("Aucune image encodée : fichier supprimé");
             return null;
         }

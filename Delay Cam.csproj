@@ -53,8 +53,8 @@
         <!-- Display name -->
         <ApplicationTitle>GalliDelay Cam</ApplicationTitle>
 
-        <!-- App Identifier -->
-        <ApplicationId>com.companyname.delaycam</ApplicationId>
+        <!-- App Identifier : définitif (fixé à la création de la fiche Play) -->
+        <ApplicationId>com.tlbstudio.gallidelaycam</ApplicationId>
 
         <!-- Versions (source de vérité : Directory.Build.props + CHANGELOG.md) -->
 
@@ -73,13 +73,65 @@
 
         <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">15.0</SupportedOSPlatformVersion>
 
-        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">21.0</SupportedOSPlatformVersion>
+        <!--
+            Android 7.0 (API 24) : Google Play refuse toute nouvelle application dont
+            minSdkVersion est inférieur (exigence de la protection automatique Play,
+            « Play requires SDK 24 or higher »).
+        -->
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
 
         <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
 
         <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
 
     </PropertyGroup>
+
+    <!--
+        ============================================================================
+        RÉGLAGES DE PRODUCTION (Release Android, artefacts Google Play)
+
+        Les valeurs correspondent aux défauts de .NET pour Android : elles sont écrites
+        ici pour qu'un build lancé à la main, ou une modification accidentelle, ne
+        dégrade pas silencieusement l'artefact livré.
+        ============================================================================
+    -->
+    <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+
+        <!-- Play n'accepte que des bundles : évite de produire un APK si le build n'est
+             pas passé par scripts\Build-AndroidBundle.ps1. -->
+        <AndroidPackageFormat>aab</AndroidPackageFormat>
+
+        <!-- AOT complet : démarrage plus rapide et surtout AUCUN JIT pendant la capture
+             (les pics de compilation JIT se voyaient comme des micro-saccades d'aperçu).
+             Coût : build plus long et bundle un peu plus gros. -->
+        <RunAOTCompilation>true</RunAOTCompilation>
+
+        <!-- Élagage : seuls les assemblys du SDK sont élagués. « Full » réduirait encore
+             la taille mais casserait les types atteints uniquement par réflexion
+             (liaison Java, XAML compilé). -->
+        <AndroidLinkMode>SdkOnly</AndroidLinkMode>
+
+        <!-- Un seul artefact multi-ABI : c'est le bundle qui assure le découpage par
+             appareil, pas le build. -->
+        <AndroidCreatePackagePerAbi>false</AndroidCreatePackagePerAbi>
+
+        <!-- Journalisation : AppLog écrit à partir de Info (les Debug — heartbeat,
+             statistiques par seconde — sont filtrés, et leur formatage évité dans les
+             boucles chaudes via AppLog.IsDebugEnabled). -->
+    </PropertyGroup>
+
+    <!--
+        Signature de publication Android (Google Play).
+
+        « Signing.props » n'existe que sur la machine qui détient la clé d'upload :
+        il est ignoré par Git et généré par scripts\New-AndroidKeystore.ps1 (modèle :
+        Signing.props.example). Il ne s'applique qu'aux builds Release Android ; les
+        builds Debug restent signés avec la clé de débogage automatique.
+
+        Marche à suivre complète : docs\PUBLICATION_GOOGLE_PLAY.md.
+    -->
+    <Import Project="$(MSBuildThisFileDirectory)Signing.props"
+            Condition="Exists('$(MSBuildThisFileDirectory)Signing.props')" />
 
     <ItemGroup>
 

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#455A64">
+<title>Politique de confidentialité — GalliDelay Cam</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px 16px 56px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
+    color: #263238;
+    background: #eceff1;
+  }
+  main {
+    max-width: 760px;
+    margin: 0 auto;
+    background: #ffffff;
+    border-radius: 14px;
+    padding: 32px 28px 40px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.08);
+  }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 4px; color: #1c262b; }
+  .subtitle { margin: 0 0 4px; color: #546e7a; font-size: .95rem; }
+  .updated { margin: 0 0 28px; color: #78909c; font-size: .85rem; }
+  h2 {
+    font-size: 1.08rem;
+    margin: 30px 0 10px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid #455A64;
+    color: #37474f;
+  }
+  p, ul { margin: 0 0 12px; }
+  ul { padding-left: 22px; }
+  li { margin-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: .93rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+  th { background: #455A64; color: #fff; font-weight: 600; }
+  tr:nth-child(even) td { background: #f7f9fa; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; background: #eceff1; padding: 1px 5px; border-radius: 4px; }
+  a { color: #1565c0; }
+  footer { max-width: 760px; margin: 18px auto 0; text-align: center; color: #78909c; font-size: .8rem; }
+  @media (max-width: 520px) {
+    main { padding: 24px 18px 32px; border-radius: 10px; }
+    table, th, td { font-size: .86rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Politique de confidentialité — GalliDelay Cam</h1>
+  <p class="subtitle">Application Android « GalliDelay Cam » (<code>com.tlbstudio.gallidelaycam</code>)</p>
+  <p class="updated">Dernière mise à jour : 18 décembre 2026</p>
+
+  <h2>1. Éditeur</h2>
+  <p>
+    GalliDelay Cam est éditée par <strong>tLB Studio</strong> (développeur indépendant),
+    joignable à l'adresse <a href="mailto:adrienga@outlook.com">adrienga@outlook.com</a>.
+  </p>
+
+  <h2>2. Principe général</h2>
+  <p>
+    L'application fonctionne <strong>entièrement sur l'appareil</strong>. Elle ne crée aucun
+    compte, ne collecte aucune donnée personnelle et ne transmet <strong>aucune</strong>
+    information à l'éditeur ni à un tiers.
+  </p>
+
+  <h2>3. Données utilisées et stockées localement</h2>
+  <table>
+    <thead>
+      <tr><th>Donnée</th><th>Usage</th><th>Emplacement</th><th>Transmise hors de l'appareil</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Flux de la caméra</td>
+        <td>Aperçu différé et enregistrement des vidéos demandées</td>
+        <td>Mémoire vive, puis fichier MP4 dans <code>DCIM/Camera</code></td>
+        <td>Non</td>
+      </tr>
+      <tr>
+        <td>Réglages (cadence, délai, caméra)</td>
+        <td>Mémoriser les préférences</td>
+        <td>Espace privé de l'application</td>
+        <td>Non</td>
+      </tr>
+      <tr>
+        <td>Journaux techniques</td>
+        <td>Diagnostic en cas de dysfonctionnement</td>
+        <td>Espace privé de l'application</td>
+        <td>Non, sauf partage manuel par l'utilisateur</td>
+      </tr>
+      <tr>
+        <td>Adresse e-mail de contact</td>
+        <td>Répondre aux messages reçus</td>
+        <td>Messagerie de l'utilisateur</td>
+        <td>Uniquement si l'utilisateur écrit</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Aucune image n'est analysée, reconnue ni envoyée. Aucune position, aucun identifiant
+    publicitaire et aucun contact ne sont consultés.
+  </p>
+
+  <h2>4. Ce que l'application ne fait pas</h2>
+  <ul>
+    <li>aucune publicité, aucun traceur, aucun SDK d'analyse ou de mesure d'audience ;</li>
+    <li>aucun compte utilisateur, aucune base de données distante ;</li>
+    <li>aucune connexion sortante : les vidéos et les réglages ne quittent jamais l'appareil ;</li>
+    <li>aucun accès au microphone, aux contacts, à la localisation ou au calendrier.</li>
+  </ul>
+
+  <h2>5. Autorisations demandées</h2>
+  <table>
+    <thead>
+      <tr><th>Autorisation</th><th>Raison</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>CAMERA</code></td><td>Afficher l'aperçu et enregistrer les vidéos : fonction principale de l'application.</td></tr>
+      <tr><td><code>WRITE_EXTERNAL_STORAGE</code> (Android 9 et antérieur uniquement)</td><td>Écrire le fichier MP4 dans le dossier public <code>DCIM/Camera</code>.</td></tr>
+      <tr><td><code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code></td><td>Héritées du framework applicatif ; l'application n'ouvre aucune connexion.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    L'autorisation caméra peut être refusée : l'application affiche alors un message et
+    aucune vidéo n'est capturée. Elle peut être retirée à tout moment dans les réglages Android.
+  </p>
+
+  <h2>6. Partage</h2>
+  <p>
+    L'application ne partage rien automatiquement. Deux actions explicites de l'utilisateur
+    peuvent sortir des données de l'application : le partage du fichier de journal technique
+    (vers l'application de son choix) et le partage d'une vidéo enregistrée depuis la galerie
+    du téléphone. L'éditeur ne reçoit ces fichiers que si l'utilisateur choisit de les lui envoyer.
+  </p>
+
+  <h2>7. Conservation et suppression</h2>
+  <ul>
+    <li>les vidéos restent dans <code>DCIM/Camera</code> jusqu'à ce que l'utilisateur les supprime ;</li>
+    <li>les réglages et journaux techniques sont supprimés en désinstallant l'application
+      (ou via <em>Paramètres Android &gt; Applications &gt; GalliDelay Cam &gt; Stockage</em>).</li>
+  </ul>
+
+  <h2>8. Enfants</h2>
+  <p>
+    L'application n'est pas destinée aux enfants de moins de 13 ans et ne collecte aucune
+    donnée les concernant.
+  </p>
+
+  <h2>9. Sécurité</h2>
+  <p>
+    Les données restant sur l'appareil, leur protection dépend des mécanismes du système
+    Android (chiffrement du stockage, verrouillage de l'écran). L'éditeur ne dispose d'aucun
+    accès distant à ces données.
+  </p>
+
+  <h2>10. Modifications</h2>
+  <p>
+    Toute évolution de cette politique est publiée à cette adresse, avec la date de mise à
+    jour en tête du document. En cas de changement majeur, l'utilisateur en est informé dans
+    les notes de version de l'application.
+  </p>
+
+  <h2>11. Contact</h2>
+  <p>
+    Pour toute question relative à cette politique ou à l'application :
+    <a href="mailto:adrienga@outlook.com">adrienga@outlook.com</a>.
+  </p>
+
+</main>
+<footer>GalliDelay Cam — politique de confidentialité du 18 décembre 2026</footer>
+</body>
+</html>
+

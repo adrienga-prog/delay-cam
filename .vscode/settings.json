@@ -12,7 +12,7 @@
     "maui.configuration.useLaunchJsonConfigurations": true,
 
     // ---------------------------------------------------------------------
-    // Hot Reload (voir README § Hot Reload)
+    // Hot Reload (voir docs/DEVELOPPEMENT.md § Hot Reload)
     //   - XAML  : actif pendant une session F5 (Debug). Modifier un .xaml,
     //             enregistrer, l'app se met à jour sans redéploiement.
     //   - C#    : expérimental, désactivé par défaut dans l'extension C# ;

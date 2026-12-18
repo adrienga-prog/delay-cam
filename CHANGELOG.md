@@ -18,7 +18,210 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
-## [Non publié]
+## [0.9.0-beta.1] - 2026-12-18
+
+**Release de production** (canal Play : production) : `versionCode` **900**.
+
+> Passage `0.8.x` → `0.9.0` : changement de comportement (verrouillage portrait, refonte de
+> l'écran caméra, nouveau nommage des vidéos, correctif d'enregistrement), donc MINOR selon
+> la table ci-dessus ; le `versionCode` dérivé passe de 803 à **900**. Les builds
+> intermédiaires de la journée (801, 802, 803) restent tracés ci-dessous : un `versionCode`
+> ne doit jamais servir deux fois.
+
+### Production — artefact livré
+- `Delay Cam.csproj` fige les réglages Release : `AndroidPackageFormat=aab`,
+  `RunAOTCompilation=true` (aucun JIT pendant la capture), `AndroidLinkMode=SdkOnly`,
+  `AndroidCreatePackagePerAbi=false` — un build lancé à la main produit donc le même
+  artefact que `scripts\Build-AndroidBundle.ps1`.
+- Journalisation bridée en production : `AppLog.MinimumLevel = Info` en Release, et
+  `AppLog.IsDebugEnabled` évite le **formatage** des lignes de diagnostic dans les boucles
+  chaudes (heartbeat, statistiques d'encodage par seconde, mesure de cadence).
+- `versionName` **0.9.0-beta.1**, `versionCode` **900**, `minSdk 24`, `targetSdk 36`,
+  signé avec la clé d'upload (`Signing.props`), package `com.tlbstudio.gallidelaycam`.
+
+### Corrigé (critique) — écriture des vidéos refusée (`EACCES`) en stockage scopé
+- Symptôme : « Impossible de démarrer l'encodage : … `open failed: EACCES (Permission
+  denied)` » au premier enregistrement après une réinstallation de l'application.
+- Cause : l'encodeur écrivait le MP4 **en chemin direct** dans
+  `/storage/emulated/0/DCIM/Camera`. En stockage scopé (Android 10+), un fichier homonyme
+  laissé par une installation précédente est **invisible** pour l'application (le compteur
+  repartait donc à `01`) mais reste protégé en écriture → `EACCES`.
+- Correctif : nouveau `Platforms/Android/Camera/MediaStoreVideoFile.cs`. L'entrée est
+  créée dans **MediaStore** (`relative_path = DCIM/Camera`, `is_pending = 1`), le
+  `MediaMuxer` écrit dans le **descripteur de fichier** fourni par le `ContentResolver`,
+  puis le média est publié (`is_pending = 0` : visible dans la galerie, sans scan). Appliqué
+  à l'encodeur normal **et** à l'encodeur haute cadence.
+- Le rang du jour (`DelayCam - NN - …`) est désormais calculé par une requête **MediaStore**
+  (`_display_name LIKE 'DelayCam - %'`) au lieu d'un listage du dossier DCIM.
+- Aucune permission supplémentaire : `WRITE_EXTERNAL_STORAGE` reste limitée à
+  `maxSdkVersion=28` (Android 7-9 uniquement), et Android 10+ passe par MediaStore.
+
+### Ajouté — politique de confidentialité en ligne
+- `docs/privacy.html` : page HTML autonome (mise en page incluse, lisible sur mobile),
+  source unique du texte publié et de l'URL déclarée dans Google Play. Contenu :
+  éditeur, absence de collecte, données locales, autorisations, partage, conservation,
+  enfants, sécurité, contact (`adrienga@outlook.com`).
+- Publiée par GitHub Pages : <https://adrienga-prog.github.io/delay-cam/>
+  (site de projet servi depuis la branche `gh-pages` : `index.html` + `.nojekyll`,
+  HTTPS forcé, aucun domaine personnalisé).
+- `docs/POLITIQUE_CONFIDENTIALITE.md` devient un simple renvoi vers cette page
+  (plus de contenu dupliqué).
+- `docs/PUBLICATION_GOOGLE_PLAY.md` §7 : trois façons d'obtenir une URL publique ;
+  le dépôt `adrienga-prog/delay-cam` est désormais **public**, donc GitHub Pages y est
+  gratuit (un dépôt privé exigerait un plan payant).
+
+### Modifié — bouton d'interversion caméra dans la barre d'actions
+- Le bouton de bascule avant/arrière quitte la surimpression en haut à droite et
+  rejoint les trois boutons d'action du bas (Démarrer, Enregistrer, FPS), avec
+  l'icône `interv.png` et le libellé « Caméra ».
+- `Resources/Images/Interv.png` renommé `interv.png` : MAUI n'accepte que des noms
+  de ressources en minuscules.
+- Aucun changement de comportement : même gestionnaire `OnSwitchCameraClicked`,
+  même appel `CameraView.SwitchCamera()`.
+
+### Modifié — application verrouillée en **portrait**
+- `Platforms/Android/MainActivity.cs` : `ScreenOrientation = ScreenOrientation.Portrait`
+  sur l'activité principale → `android:screenOrientation="portrait"` dans le manifeste
+  généré. L'interface est dessinée pour une fenêtre haute, et tourner l'appareil
+  recréait la surface d'aperçu et recalculait la rotation d'aperçu au milieu d'un
+  enregistrement, sans aucun bénéfice.
+- iOS et Mac Catalyst alignés : `UISupportedInterfaceOrientations` (et la variante
+  `~ipad`) ne contient plus que `UIInterfaceOrientationPortrait`.
+- Limite connue : depuis Android 16 (API 36, cible du projet), le système ignore ce
+  verrou sur les **grands écrans** (smallest width ≥ 600 dp : tablettes, dépliés). Les
+  téléphones restent verrouillés.
+
+### Modifié — surimpressions de l'aperçu
+- `StatusLabel` (« Aperçu en direct », « Enregistrement (30 fps) »…) ne flotte plus au
+  milieu de l'image : les textes d'état sont empilés dans un bandeau unique
+  `PreviewInfoPanel` ancré en bas (`VerticalOptions="End"`, marge 12/8), au plus près du
+  panneau de contrôle. Il contient, de haut en bas : remplissage du buffer, avertissement
+  de cadence, puis la ligne de statut (l'appui ouvre toujours le diagnostic).
+- La **durée d'enregistrement et le chronomètre restent en HAUT** de l'aperçu
+  (gauche / droite, marge 12) : ce sont des indicateurs permanents pendant la capture,
+  ils ne doivent pas se mêler à la ligne de statut.
+- Pastilles de chrono **100 % arrondies** : hauteur fixe 34 dp et
+  `RoundRectangle CornerRadius="17"` (moitié de la hauteur) au lieu de 8 dp, qui
+  laissait des coins visibles. Marges internes portées sur le `Border` (`14,0`).
+- Bloc **Délai collé sous l'aperçu** : **18 dp** au-dessus (aperçu → bloc Délai, moitié
+  des 36 dp intermédiaires) et **40 dp** en dessous (bloc Délai → boutons). Obtenu par
+  `ControlPanel Padding="15,18,15,40"`, `RowSpacing="0"` et une marge basse de 40 dp sur
+  la ligne Délai (le `RowSpacing` à 0 évite que l'écart s'ajoute aussi sous les
+  boutons) ; `ApplyNavigationBarPadding()` aligné.
+- Boutons d'action (et leurs libellés) **écartés de la barre de navigation** : marge
+  basse du panneau portée à **40 dp** (20 dp à l'origine), la barre système s'ajoutant
+  encore via `navBarDp`.
+
+### Corrigé (critique) — « Impossible de sauvegarder la vidéo » par intermittence
+- Cause racine : `YuvFrameCopy.ReadPlane` (copie d'encodage) et `SamplePlane` (copie
+  d'aperçu) mesuraient `buffer.Remaining()` **avant** de repositionner le
+  `ByteBuffer` du plan à 0. Or la copie d'aperçu lit les mêmes plans juste avant : la
+  position reste en fin de buffer, `Remaining()` vaut 0, la copie d'encodage échoue
+  **pour chaque frame**, l'encodeur encode **0 image**, `StopAsync` supprime le fichier
+  vide et l'UI affiche « Échec de l'enregistrement ».
+- Preuve sur appareil (journal 21:24 / 21:26) : `capture=60 stockées=60` (caméra à
+  30 fps), encodeur `encodage : 0 frames`, `pool=6`, `file=0`, `drops=60` par 2 s →
+  frames jetées à la copie, pas à l'encodage.
+- Correctif : `buffer.Position(0)` **avant** `Remaining()` dans les deux méthodes
+  (relire le plan entier est le comportement attendu de toute façon).
+- Diagnostic ajouté : une copie d'encodage ratée est désormais journalisée en `ERROR`
+  avec `YuvFrameCopy.Describe(image)` (5 premières occurrences), au lieu d'être
+  silencieuse.
+- `EncoderSupports` : `GetCapabilitiesForType("video/avc")` était appelé sur **tous**
+  les encodeurs (y compris audio AAC), ce qui levait « codec does not support type »,
+  interrompait la boucle et faisait conclure à tort « aucune taille d'encodage ne tient
+  30 fps ». Filtre sur `GetSupportedTypes()` + `try/catch` par codec.
+- Bloc **Délai collé sous l'aperçu** : **18 dp** au-dessus (aperçu → bloc Délai, moitié
+  des 36 dp intermédiaires) et **40 dp** en dessous (bloc Délai → boutons). Obtenu par
+  `ControlPanel Padding="15,18,15,40"`, `RowSpacing="0"` et une marge basse de 40 dp sur
+  la ligne Délai (le `RowSpacing` à 0 évite que l'écart s'ajoute aussi sous les
+  boutons) ; `ApplyNavigationBarPadding()` aligné.
+- Boutons d'action (et leurs libellés) **écartés de la barre de navigation** : marge
+  basse du panneau portée à **40 dp** (20 dp à l'origine), la barre système s'ajoutant
+  encore via `navBarDp`.
+
+### Modifié — message d'enregistrement : carte translucide + bouton vert
+- Picto de succès : **`Resources/Images/valid.png`** (64 dp, `AspectFit`) à la place de
+  l'emoji ✅.
+- La carte est une **carte blanche à 90 %** (`#E6FFFFFF`, rayon 26 dp) sur un voile
+  sombre léger (`#40000000`) **limité à la zone caméra** : le panneau du bas (bloc Délai,
+  boutons) reste visible et utilisable.
+- Le fond « flouté » par capture d'aperçu (PixelCopy + réduction ×16) a été **retiré** :
+  l'image figée donnait un arrêt sur image en très basse définition. Un vrai flou vivant
+  est impossible ici, l'aperçu étant un `GLSurfaceView` (surface composée à part, hors de
+  portée des effets de flou de la fenêtre).
+- Seul le bouton **OK est vert** (`#2E7D32`) ; le titre reste sombre, et passe en rouge
+  (`#C62828`) en cas d'échec.
+- Le bouton **OK** et la pastille du **nom de fichier** sont des **pilules 100 %
+  arrondies** : hauteur 48 dp / rayon 24 dp pour le bouton, 34 dp / rayon 17 dp pour le
+  nom (marges internes portées sur le `Border`, contenu centré verticalement).
+- La carte **reste affichée jusqu'à l'appui sur OK** : plus de fermeture automatique.
+  Si une nouvelle capture se termine avant le clic, l'attente précédente est libérée
+  (`TrySetResult`) pour ne pas laisser de tâche orpheline.
+
+### Corrigé — doublon « Vidéo enregistrée … » dans la ligne de statut
+- Les messages `Vidéo enregistrée`, `Vidéo sauvegardée` et `Ralenti enregistré` remontés
+  par le pipeline ne sont plus affichés dans `StatusLabel` (ils restent dans le journal) :
+  ils faisaient doublon avec la carte et restaient collés au bas de l'aperçu.
+
+### Modifié — remplissage du buffer centré
+- `BufferLoadingOverlay` (« Remplissage du buffer… », barre et pourcentage) quitte le
+  bandeau du bas et revient **au centre de la fenêtre caméra**
+  (`VerticalOptions="Center"`, `ZIndex="7"`).
+- **Pastille du chronomètre en vert** (`#CC2E7D32`) : c'est le chrono affiché après
+  « Démarrer », en haut à droite. La pastille de durée d'enregistrement reste rouge
+  (`#CCE53935`) pour distinguer les deux états.
+
+### Modifié — nom des vidéos : « DelayCam - 01 - 18 Decembre 2024.mp4 »
+- Nouveau `Platforms/Android/Camera/VideoFileNaming.cs` : préfixe `DelayCam - `, rang de
+  la vidéo dans la journée sur deux chiffres, date longue française
+  (`18 Decembre 2024`, mois sans accent), extension `.mp4`.
+- Le rang est calculé en relisant le dossier `DCIM/Camera` (fichiers
+  `DelayCam - NN - <date>`) : aucune capture existante n'est écrasée, même sans heure
+  dans le nom. Utilisé par l'encodeur normal **et** par l'encodeur haute cadence
+  (suffixe `_ralenti`).
+- L'ancien nom (`DelayCam_dd-MM-yy_HH-mm_30fps.mp4`) est abandonné : la cadence n'apparaît
+  plus dans le nom, la date longue le rend lisible dans la galerie.
+
+### Modifié — menu FPS : cadences non tenues grisées
+- Dans la popup « Fréquence d'images », les cadences que la caméra active ne tient pas
+  (`CameraView.MaxSupportedFps`) sont **grisées** : fond `#B0BEC5` et opacité 0,4, contre
+  `#455A64` pour la cadence retenue et `#90A4AE` pour les autres cadences disponibles.
+- Un appui sur une option grisée **ne fait strictement rien** : aucune cadence appliquée,
+  aucun message, et **la popup reste ouverte**. La pastille grisée reste sensible
+  (`InputTransparent = false`) pour consommer le toucher — sinon il traversait jusqu'au
+  fond de la popup, qui se refermait. Seule une ligne est écrite dans le journal :
+  `120 fps ignoré : non pris en charge par cette caméra (max 30 fps)`.
+- Légende `FpsPopupHint` (« Grisé : non pris en charge par cette caméra ») affichée
+  uniquement quand au moins une option est grisée.
+- Les quatre options sont des **pilules 100 % arrondies** : hauteur 48 dp, rayon 24 dp
+  (au lieu du rayon 14 dp), libellé centré verticalement.
+- Conteneur aligné sur la carte d'enregistrement : fond **`#E6FFFFFF`** (90 %), rayon
+  **26 dp**, et voile `#40000000` **limité à la zone caméra** (le panneau du bas reste
+  visible), au lieu d'un fond blanc opaque sous un voile à 67 %.
+- `UpdateFpsPopupSelection()` est aussi rafraîchi sur `CameraCapabilitiesChanged` : la
+  bascule avant/arrière met à jour le grisage sans rouvrir le menu (frontale 30 fps max
+  sur le HONOR de test, dorsale jusqu'à 240).
+
+### Corrigé — chrono vert lancé sans mode retard
+- **Course** entre `StartDelayedModeAsync` (qui attend le remplissage du buffer, donc un
+  `await Task.Delay(délai)`) et `StopDelayedMode()` : appuyer sur « Arrêter » pendant ce
+  remplissage rendait la main après l'attente, qui affichait alors le chrono et recréait
+  le timer — alors que le bouton était revenu sur `play.png` et que le délai était à 0.
+  Résultat : chrono vert qui tourne, picto en idle, aucune image retardée.
+- Correctif : **jeton de génération** `_delayedModeGeneration`, incrémenté au démarrage
+  et à chaque arrêt. Après le `await`, la suite ne s'exécute que si la génération est
+  toujours valide **et** que `_isRunning` est vrai ; sinon on journalise
+  « Démarrage du mode différé abandonné (génération N obsolète) » et on sort sans
+  toucher au chrono.
+- `UpdateTimer` vérifie `_isRunning` à chaque tick : un tick tardif masque le chrono au
+  lieu d'afficher une durée.
+- **Traces de suivi** ajoutées au journal (catégorie `CameraPage`) :
+  `Activation du mode différé (génération N, délai Ns)`,
+  `Mode différé activé, chrono démarré (génération N)`,
+  `Retour à l'aperçu direct (génération N)`,
+  `Démarrage du mode différé abandonné (génération N obsolète)`. En cas de réapparition,
+  la séquence des générations dira immédiatement qui a démarré ou arrêté quoi.
 
 ### À faire — jamais fonctionnel à ce jour
 - **Capture haut débit 120/240 fps** : une session Camera2 « normale » la plafonne à
@@ -34,6 +237,74 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Rendu couleur (matrice BT.601 « video range »).
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
+
+## [0.8.0-beta.1] - 2026-12-18
+
+### Modifié — passage en phase bêta
+- Jeu de fonctionnalités considéré comme complet : l'application quitte `alpha`
+  pour `beta` (voir la table des segments en tête de fichier). Les éléments encore
+  « à faire » ci-dessus sont documentés comme limites, pas comme fonctions cassées.
+- Première diffusion à des testeurs choisis : `0.8.0-beta.1`, `versionCode` 800.
+- Restent hors périmètre pour cette diffusion : capture haut débit 120/240 fps
+  (session contrainte Camera2), miroir de l'aperçu frontal, écriture asynchrone
+  des journaux.
+
+### Modifié — identifiant de publication définitif
+- `ApplicationId` : `com.companyname.delaycam` → **`com.tlbstudio.gallidelaycam`**,
+  fixé lors de la création de la fiche Play (compte « tLB_Studio »). Toute mise à
+  jour ultérieure doit conserver cet identifiant.
+- Conséquence locale : l'application installée devient une autre application ; la
+  version précédente (`com.companyname.delaycam`) doit être désinstallée. Les vidéos
+  de `DCIM/Camera` ne sont pas concernées.
+
+### Corrigé — `minSdk` 21 → 24 (exigence Google Play)
+- Google Play refuse l'import de toute nouvelle application dont `minSdkVersion`
+  est inférieur à 24 (« La protection automatique Play nécessite le SDK 24 ou
+  version ultérieure »). `SupportedOSPlatformVersion` passe donc de `21.0` à `24.0`
+  (Android 7.0) : les appareils Android 5.0/6.0 ne sont plus supportés.
+- README et documentation de publication alignés (`minSdk 24`).
+
+### Ajouté — outillage de publication Google Play
+- [`docs/PUBLICATION_GOOGLE_PLAY.md`](docs/PUBLICATION_GOOGLE_PLAY.md) : marche à
+  suivre complète (compte développeur, identifiant définitif, clé d'upload, bundle,
+  fiche Play, test fermé 12 testeurs / 14 jours, mises à jour, pièges).
+- [`docs/POLITIQUE_CONFIDENTIALITE.md`](docs/POLITIQUE_CONFIDENTIALITE.md) : modèle
+  de politique de confidentialité (aucune donnée collectée, stockage local) à
+  héberger puis à déclarer dans la Play Console.
+- `scripts/New-AndroidKeystore.ps1` : génère la clé d'upload (PKCS12, RSA 4096,
+  30 ans) et `Signing.props`, en détectant `keytool.exe` (JDK 21 du SDK Android).
+- `scripts/Build-AndroidBundle.ps1` : `dotnet publish` en Release, copie du `.aab`
+  dans `artifacts\` sous un nom versionné et contrôle `versionCode` / `targetSdk`
+  du manifeste généré.
+- `Signing.props.example` + import conditionnel dans `Delay Cam.csproj` : les
+  builds Release Android sont signés dès que `Signing.props` existe (Debug inchangé).
+- `.gitignore` : `Signing.props`, `secrets/`, `artifacts/` (clé et mots de passe
+  jamais versionnés).
+- Tâche VS Code « dotnet: bundle android (Play) ».
+- `scripts\Build-AndroidBundle.ps1 -VersionCode <n>` (+ `AppVersionCodeOverride` dans
+  `Directory.Build.props`) : force le `versionCode` d'une mise à jour quand celui déjà
+  publié sur Play est plus élevé que le code calculé.
+- Le script rafraîchit l'horodatage de `Platforms\Android\AndroidManifest.xml` avant
+  le build (le SDK Android met le manifeste en cache et réutilisait sinon l'ancienne
+  version) et **échoue** si le bundle produit ne porte pas le `versionCode` attendu.
+- `docs/PUBLICATION_GOOGLE_PLAY.md` §13 « Mettre à jour une application déjà
+  publiée » : règles (package, clé, versionCode), comment retrouver le package, le
+  dernier `versionCode` et l'empreinte de la clé d'upload, cas « clé perdue /
+  réinitialisation », envoi pas à pas et erreurs Play courantes.
+
+### Modifié — permissions Android alignées sur les exigences Play
+- `WRITE_EXTERNAL_STORAGE` limitée à `android:maxSdkVersion="28"` : au-delà,
+  l'application écrit dans `DCIM/Camera` sans permission (cible 36).
+- `READ_EXTERNAL_STORAGE` retirée : jamais utilisée par le code (aucune lecture de
+  médias d'autres applications).
+
+### Modifié — README réduit à l'essentiel + version anglaise
+- `README.md` : ne garde que la présentation, les fonctions, les prérequis, le
+  build, la publication Play et les liens (≈ 50 lignes au lieu de 437).
+- `README.en.md` : version anglaise courte, liée au README français.
+- `docs/DEVELOPPEMENT.md` : récupère le contenu technique détaillé (architecture,
+  mémoire/performances, cadences et matériel de test, limites, journaux et
+  diagnostic, débogage F5, Hot Reload, maquette Windows, notes OneDrive).
 
 ## [0.7.8-alpha.1] - 2026-12-18
 

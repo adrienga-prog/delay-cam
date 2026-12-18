@@ -44,6 +44,13 @@ Publish/
 *.keystore
 *.jks
 
+# --- Signature / publication Google Play ---
+# Signing.props est généré par scripts\New-AndroidKeystore.ps1 : il contient les
+# mots de passe du magasin de clés. Le modèle versionné est Signing.props.example.
+Signing.props
+secrets/
+artifacts/
+
 # --- Visual Studio / VS Code / Rider ---
 .vs/
 .vscode/*

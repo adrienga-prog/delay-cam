@@ -55,6 +55,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         private long _framesReceived;
         private long _lastRateCheckNs;
         private int _copyFailureLogs;
+        private int _encodeCopyLogs;
         private (int Lower, int Upper)? _aeFpsRange;
         private System.Threading.Timer? _heartbeatTimer;
         private CameraCharacteristics? _characteristics;
@@ -573,7 +574,11 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// <summary>Battement de diagnostic + chien de garde anti-flux muet.</summary>
         private void HeartbeatTick()
         {
-            AppLog.Debug("Heartbeat", Stats.SnapshotAndDescribe());
+            // Pas de formatage de la ligne de statistiques en Release (AppLog.Debug filtré).
+            if (AppLog.IsDebugEnabled)
+            {
+                AppLog.Debug("Heartbeat", Stats.SnapshotAndDescribe());
+            }
 
             if (_highSpeed)
             {
@@ -800,14 +805,31 @@ namespace Delay_Cam.Platforms.Android.Camera
                     // IsSoftwareOnly : API 29
                     if (OperatingSystem.IsAndroidVersionAtLeast(29) && info.IsSoftwareOnly) continue;
 
-                    var capabilities = info.GetCapabilitiesForType(MediaFormat.MimetypeVideoAvc);
-                    var video = capabilities?.VideoCapabilities;
-                    if (video == null || !video.IsSizeSupported(width, height)) continue;
+                    // GetCapabilitiesForType LÈVE « codec does not support type » pour tout
+                    // encodeur qui n'expose pas H.264 (encodeurs audio AAC, HEVC seul…).
+                    // Sans ce filtre, l'exception interrompait la boucle et TOUTES les
+                    // tailles étaient déclarées « non supportées » à tort.
+                    if (info.GetSupportedTypes()?.Any(type =>
+                            string.Equals(type, MediaFormat.MimetypeVideoAvc, StringComparison.OrdinalIgnoreCase)) != true)
+                    {
+                        continue;
+                    }
 
-                    var rates = video.GetSupportedFrameRatesFor(width, height);
-                    int maxFps = (rates?.Upper as Java.Lang.Integer)?.IntValue() ?? 0;
+                    try
+                    {
+                        var capabilities = info.GetCapabilitiesForType(MediaFormat.MimetypeVideoAvc);
+                        var video = capabilities?.VideoCapabilities;
+                        if (video == null || !video.IsSizeSupported(width, height)) continue;
 
-                    if (maxFps >= fps) return true;
+                        var rates = video.GetSupportedFrameRatesFor(width, height);
+                        int maxFps = (rates?.Upper as Java.Lang.Integer)?.IntValue() ?? 0;
+
+                        if (maxFps >= fps) return true;
+                    }
+                    catch
+                    {
+                        // Un codec peut refuser l'interrogation : on passe au suivant.
+                    }
                 }
             }
             catch (Exception ex)
@@ -1553,7 +1575,10 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             // Journalisé uniquement : le heartbeat porte déjà les compteurs détaillés,
             // et la ligne de statut de l'UI ne doit pas clignoter toutes les 2 s.
-            AppLog.Debug("Camera", $"capture réelle={fps:F1} fps, buffer={_ring.Count} frames");
+            if (AppLog.IsDebugEnabled)
+            {
+                AppLog.Debug("Camera", $"capture réelle={fps:F1} fps, buffer={_ring.Count} frames");
+            }
         }
 
         /// <summary>Appelé sur le thread caméra pour chaque frame disponible.</summary>
@@ -1685,6 +1710,15 @@ namespace Delay_Cam.Platforms.Android.Camera
                         {
                             encoder.ReturnBuffer(buffer);
                             Stats.EncodeDropped();
+
+                            // Ne jamais échouer en silence : une copie KO = enregistrement
+                            // sans image (fichier supprimé → « échec de l'enregistrement »).
+                            if (_encodeCopyLogs++ < 5)
+                            {
+                                AppLog.Error("Capture",
+                                    "Copie d'encodage impossible (frame jetée). Détail : " +
+                                    YuvFrameCopy.Describe(image));
+                            }
                         }
                     }
                     else
