@@ -253,23 +253,54 @@ Si elle se ferme **immédiatement** au lancement, c'est un vrai crash : lancer
 l'exécutable depuis un terminal pour lire la sortie, ou consulter le journal
 applicatif (même mécanisme que sur Android, `AppLog`).
 
-### Éditeur visuel : extension « MAUI Designer » (installée)
+### Éditeur visuel : extension « MAUI Designer » (Visual Studio uniquement)
 
 Une extension tierce (**beta, gratuite**, de GMPrakhar) apporte un vrai designer
 WYSIWYG : glisser-déposer, poignées de redimensionnement, panneau de propriétés,
 et **écriture des changements dans le fichier XAML**.
 
-- Installation : faite dans **Visual Studio 2026 Community**
-  (`%LOCALAPPDATA%\Microsoft\VisualStudio\18.0_09211cbc\Extensions\…`).
-- Ouverture : dans l'*Explorateur de solutions*, **clic droit sur
-  `Views/CameraPage.xaml` → Ouvrir avec… → MAUI Designer**. Cochez « Définir par
-  défaut » si vous voulez l'ouvrir ainsi systématiquement.
-- Rendu : MAUI réel **sous Windows** (donc l'aperçu caméra y est le substitut, et
-  le rendu diffère légèrement d'Android). Sauvegarder le XAML puis faire un
-  `git diff` pour relire ce que le designer a écrit : c'est une **beta**, on ne
-  laisse pas le designer réécrire tout un fichier sans relire.
-- L'onglet standard de Visual Studio reste accessible via *Ouvrir avec… →
-  Éditeur XAML*, et le Hot Reload continue de fonctionner sur ce que vous y tapez.
+> **Elle n'existe pas pour VS Code.** Aucun designer XAML n'existe dans VS Code,
+> tous outils confondus. « Ouvrir avec… » dans VS Code ne proposera donc jamais que
+> *Text Editor*. Le designer s'utilise dans **Visual Studio 2026**.
+
+Procédure exacte :
+
+1. Démarrer **Visual Studio 2026 Community** (l'extension se charge au démarrage).
+2. Ouvrir **`Delay Cam.slnx`** (ou *Fichier > Ouvrir > Projet/Solution*).
+3. Dans l'*Explorateur de solutions*, repérer le nœud **`Views/CameraPage.xaml`**.
+   ⚠️ C'est le `.xaml` (le `.xaml.cs` est un **enfant** dépliable en dessous) : le
+   designer est enregistré pour l'extension `.xaml` uniquement, pas pour le
+   code-behind C#.
+4. Clic droit sur `CameraPage.xaml` → **Ouvrir avec…** → **MAUI Designer**.
+   « Définir par défaut » permet de l'ouvrir ainsi systématiquement.
+
+Prérequis techniques (déjà remplis) :
+
+- le projet doit posséder une cible **Windows** : c'est le cas depuis la 0.5.0
+  (`net10.0-windows10.0.19041.0`) — le designer rend du MAUI natif sous Windows ;
+- l'extension est installée dans
+  `%LOCALAPPDATA%\Microsoft\VisualStudio\18.0_09211cbc\Extensions\…` (VSIX 1.0.0.10,
+  cible `[17.0, 19.0)`).
+
+Si l'entrée **MAUI Designer** est absente d'*Ouvrir avec…* :
+
+1. *Extensions > Gérer les extensions > Installées* : vérifier que « MAUI Designer »
+   est présent **et activé** ;
+2. redémarrer Visual Studio (les extensions ne se chargent pas à chaud) ;
+3. si la solution est au format **`.slnx`**, essayer une solution classique :
+   `dotnet new sln -n "Delay Cam" --format sln` puis
+   `dotnet sln "Delay Cam.sln" add "Delay Cam.csproj"`, et ouvrir le `.sln` ;
+4. lire la sortie de la fenêtre *Affichage > Sortie* (extension) en cas d'échec de
+   chargement.
+
+Précautions d'usage (beta) :
+
+- après une session de designer, relire `git diff` : c'est le seul contrôle de ce
+  qu'il a réécrit. Travailler par petites touches.
+- Rendu **Windows** : à l'emplacement de la caméra on voit le substitut
+  « Aperçu caméra », et le rendu diffère légèrement d'Android (police, barre Shell).
+- L'onglet standard reste accessible via *Ouvrir avec… > Éditeur XAML*, et le Hot
+  Reload continue de fonctionner sur le XAML tapé à la main.
 
 ## Cadences d'enregistrement (30 / 60 / 120 / 240 fps)
 

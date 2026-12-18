@@ -35,6 +35,21 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.5.2-alpha.1] - 2026-12-18
+
+Documentation du designer visuel, après une confusion prévisible.
+
+### Corrigé
+- README : la procédure « MAUI Designer » est désormais sans ambiguïté —
+  l'extension est **Visual Studio uniquement** (aucun designer XAML n'existe dans
+  VS Code : « Ouvrir avec… » n'y proposera jamais que *Text Editor*), il faut
+  ouvrir le **`.xaml`** et non son code-behind **`.xaml.cs`** (le designer n'est
+  enregistré que pour l'extension `.xaml`), et la **solution** (`Delay Cam.slnx`)
+  doit être ouverte dans Visual Studio.
+- Ajout de la marche à suivre en cas d'absence de l'entrée dans *Ouvrir avec…*
+  (vérifier l'activation dans *Gérer les extensions*, redémarrer VS, essayer une
+  solution `.sln` classique si le format `.slnx` pose problème).
+
 ## [0.5.1-alpha.1] - 2026-12-18
 
 Outillage de l'interface.
