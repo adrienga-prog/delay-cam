@@ -121,6 +121,37 @@ Remarques :
 - Le point d'arrêt doit être posé dans du code C# exécuté après le lancement
   (les points posés dans `MauiProgram.CreateMauiApp` sont atteints très tôt).
 
+## Cadences d'enregistrement (30 / 60 / 120 / 240 fps)
+
+Deux mécanismes distincts, à ne pas confondre :
+
+1. **Écriture du fichier** : n'importe quelle cadence est possible côté encodeur
+   (les timestamps sont espacés à la lecture). Le facteur de ralenti vaut
+   `cadence de capture ÷ 30`.
+2. **Capture réelle** : au-delà de 30 fps il faut une
+   `ConstrainedHighSpeedCaptureSession`, et seulement si le capteur l'expose.
+
+### Ce que le matériel de test (HONOR VKJ-NX9, Android 17) expose
+
+| Caméra | Face | Haute cadence (sessions contraintes) | Plages AE normales |
+|---|---|---|---|
+| 0 | arrière | 1280×720 et 1920×1080 : [30-120] [60-120] [120-120] [30-240] [60-240] [240-240] | max **30 fps** |
+| 1 | frontale | **aucune** | max **30 fps** |
+| 2 | arrière | aucune | max 30 fps |
+| 3 | arrière | haute cadence disponible | max **30 fps** |
+
+Conséquences :
+- **30 fps** : OK (vérifié).
+- **60/120/240 fps** : le capteur arrière sait les produire, mais le HAL du
+  constructeur refuse la session contrainte demandée par l'API publique
+  (`supportBatchmodeScene is invalid` → `Request list size is: 0` →
+  `High speed request list must not be empty`). Le mode normal, lui, plafonne à 30 fps.
+  → Sur cet appareil, l'application bascule automatiquement en 30 fps et l'indique
+  dans la ligne de statut et le journal.
+
+Le sélecteur de FPS reste donc un choix « demandé » ; la cadence **réellement**
+obtenue est visible dans le heartbeat (`capture=60` par battement de 2 s = 30 fps).
+
 ## Diagnostic (journaux)
 
 Un écran noir doit toujours laisser une trace exploitable. Trois façons de récupérer
