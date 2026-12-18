@@ -35,6 +35,39 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.6.1-alpha.1] - 2026-12-18
+
+### Modifié — cadences : on bascule au lieu de mentir
+- **Bascule automatique** : si la cadence demandée dépasse ce que la caméra retenue
+  sait réellement tenir, le moteur la **ramène à la cadence maximale tenable** (30 fps
+  pour l'instant, la session haute cadence restant désactivée) et prévient l'UI
+  (`CaptureFpsAdjusted`) : l'étiquette FPS et la sélection sont mises à jour en
+  conséquence. Journal : `240 fps non tenables : bascule sur 30 fps`.
+- La cadence demandée **ne pilote plus le choix de la caméra** : demander 240 fps
+  faisait basculer sur la frontale (« Aucune caméra n'expose 240 fps → repli sur la
+  caméra frontale »), ce qui surprenait. La caméra choisie (ou la dernière utilisée)
+  est conservée, seule la cadence est ajustée.
+- **Un seul message pour ce cas** : le bandeau rouge (« 240 fps non pris en compte →
+  bascule sur 30 fps ») remplace le message blanc sur l'aperçu, qui n'est plus émis
+  pour les limitations de cadence (il reste utilisé pour les autres statuts).
+- Le bandeau se masque automatiquement après 6 s.
+
+### Corrigé
+- **Copie d'aperçu** (`DownscaleToI420`) : même traitement que la copie d'encodage —
+  lecture d'un plan entier en un seul accès JNI puis échantillonnage managé, au lieu
+  d'un accès par ligne (verrou de buffer graphique).
+- Fichiers `fps - Copie.png`, `play - Copie.png`, `rec - Copie.png`, `stop - Copie.png`
+  retirés de `Resources/Images` : leurs noms invalides (majuscules, espaces) faisaient
+  échouer la build Windows (Resizetizer). Copies conservées dans
+  `%TEMP%\DelayCam_quarantaine`.
+
+### Connu (prochaine étape)
+- Débit d'enregistrement réel ~14-25 images/s alors que la capture est à 30 fps : la
+  copie pleine résolution (26-38 ms) et la copie d'aperçu saturent le thread de
+  capture. Le vrai 240 fps — et un enregistrement à 30 fps sans perte — passent par la
+  **session haute cadence + surface d'entrée d'encodeur** (le HAL l'accepte, mesuré),
+  qui supprime toute copie CPU.
+
 ## [0.6.0-alpha.1] - 2026-12-18
 
 **L'enregistrement fonctionne enfin**, l'aperçu ne se fige plus, et la cadence non

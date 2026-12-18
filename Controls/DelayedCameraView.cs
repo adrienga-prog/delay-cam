@@ -95,8 +95,16 @@ namespace Delay_Cam.Controls
         /// <summary>Émis quand les capacités de la caméra active ont été (re)lues.</summary>
         public event EventHandler? CameraCapabilitiesChanged;
 
+        /// <summary>
+        /// Émis quand la cadence demandée a été ramenée à une valeur tenable par la
+        /// caméra (l'argument est la cadence réellement appliquée).
+        /// </summary>
+        public event EventHandler<int>? CaptureFpsAdjusted;
+
         internal void NotifyCameraCapabilitiesChanged() =>
             CameraCapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+
+        internal void NotifyCaptureFpsAdjusted(int fps) => CaptureFpsAdjusted?.Invoke(this, fps);
 
         /// <summary>Impose la correction d'orientation de l'aperçu (0/90/180/270).</summary>
         public void SetPreviewRotation(int degrees) => NativeHandler?.SetPreviewRotation(degrees);
@@ -198,6 +206,7 @@ namespace Delay_Cam.Controls
             _engine.PreviewReady += OnEnginePreviewReady;
             _engine.CameraChanged += OnEngineCameraChanged;
             _engine.CapabilitiesChanged += OnEngineCapabilitiesChanged;
+            _engine.CaptureFpsAdjusted += OnEngineCaptureFpsAdjusted;
 
             CameraLifecycleBridge.Attach(_engine);
 
@@ -225,6 +234,11 @@ namespace Delay_Cam.Controls
             MainThread.BeginInvokeOnMainThread(() => VirtualView?.NotifyCameraCapabilitiesChanged());
         }
 
+        private void OnEngineCaptureFpsAdjusted(object? sender, int fps)
+        {
+            MainThread.BeginInvokeOnMainThread(() => VirtualView?.NotifyCaptureFpsAdjusted(fps));
+        }
+
         protected override void DisconnectHandler(GlDelayPreviewView platformView)
         {
             platformView.Engine = null;
@@ -236,6 +250,7 @@ namespace Delay_Cam.Controls
                 _engine.PreviewReady -= OnEnginePreviewReady;
                 _engine.CameraChanged -= OnEngineCameraChanged;
                 _engine.CapabilitiesChanged -= OnEngineCapabilitiesChanged;
+                _engine.CaptureFpsAdjusted -= OnEngineCaptureFpsAdjusted;
                 _engine.Dispose();
                 _engine = null;
             }

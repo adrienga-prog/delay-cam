@@ -20,12 +20,21 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// <paramref name="rowScratch"/> doit faire au moins
         /// (largeurSource-1)*pixelStride+1 octets.
         /// </summary>
+        /// <summary>
+        /// Réduit l'image source en I420 (aperçu / buffer de délai).
+        ///
+        /// Même principe que <see cref="CopyToI420"/> : **un seul accès JNI par plan**
+        /// (les accès ligne par ligne verrouillaient le buffer graphique à chaque appel et
+        /// coûtaient des dizaines de ms par frame, au détriment de la cadence
+        /// d'enregistrement), puis échantillonnage en mémoire managée.
+        /// </summary>
+        /// <param name="scratch">Tampon de travail, au moins la taille du plus grand plan.</param>
         public static bool DownscaleToI420(
             AndroidImage source,
             int dstWidth,
             int dstHeight,
             byte[] destination,
-            byte[] rowScratch)
+            byte[] scratch)
         {
             try
             {
@@ -40,17 +49,70 @@ namespace Delay_Cam.Platforms.Android.Camera
                 int cWidth = dstWidth / 2;
                 int cHeight = dstHeight / 2;
 
-                return CopyPlane(planes[0], source.Width, destination, 0,
-                           dstWidth, dstHeight, factorX, factorY, rowScratch)
-                    && CopyPlane(planes[1], source.Width / 2, destination, ySize,
-                           cWidth, cHeight, factorX, factorY, rowScratch)
-                    && CopyPlane(planes[2], source.Width / 2, destination, ySize + (cWidth * cHeight),
-                           cWidth, cHeight, factorX, factorY, rowScratch);
+                return SamplePlane(planes[0], dstWidth, dstHeight, factorX, factorY, destination, 0, scratch)
+                    && SamplePlane(planes[1], cWidth, cHeight, factorX, factorY, destination, ySize, scratch)
+                    && SamplePlane(planes[2], cWidth, cHeight, factorX, factorY, destination,
+                        ySize + (cWidth * cHeight), scratch);
             }
             catch
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Lit un plan entier en un appel JNI puis échantillonne (facteurs entiers) vers
+        /// la destination.
+        /// </summary>
+        private static bool SamplePlane(
+            AndroidImage.Plane plane,
+            int dstWidth,
+            int dstHeight,
+            int factorX,
+            int factorY,
+            byte[] destination,
+            int destinationOffset,
+            byte[] scratch)
+        {
+            var buffer = plane.Buffer;
+            if (buffer == null) return false;
+
+            int rowStride = plane.RowStride;
+            int pixelStride = plane.PixelStride;
+            if (rowStride <= 0 || pixelStride <= 0) return false;
+
+            int remaining = buffer.Remaining();
+            if (remaining <= 0 || remaining > scratch.Length) return false;
+
+            buffer.Position(0);
+            buffer.Get(scratch, 0, remaining);
+
+            int write = destinationOffset;
+
+            for (int row = 0; row < dstHeight; row++)
+            {
+                int index = (row * factorY) * rowStride;
+                if (index >= remaining) return false;
+
+                if (pixelStride == 1 && factorX == 1)
+                {
+                    int available = Math.Min(dstWidth, remaining - index);
+                    Buffer.BlockCopy(scratch, index, destination, write, available);
+                    write += available;
+                }
+                else
+                {
+                    int step = factorX * pixelStride;
+                    for (int column = 0; column < dstWidth; column++)
+                    {
+                        if (index >= remaining) return false;
+                        destination[write++] = scratch[index];
+                        index += step;
+                    }
+                }
+            }
+
+            return true;
         }
 
         /// <summary>

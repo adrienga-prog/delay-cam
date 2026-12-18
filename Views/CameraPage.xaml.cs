@@ -29,6 +29,7 @@ namespace Delay_Cam.Views
         private int _selectedFps = 30;
         private DateTime _recordingStartTime;
         private System.Threading.Timer? _recordingTimer;
+        private System.Threading.Timer? _fpsNoticeTimer;
 
         private TaskCompletionSource<bool>? _previewReadyTcs;
         private TaskCompletionSource<bool>? _recordingSavedPopupTcs;
@@ -44,6 +45,7 @@ namespace Delay_Cam.Views
             // StatusChanged est déjà relié depuis le XAML ; PreviewReady ne l'est pas.
             CameraView.PreviewReady += OnCameraPreviewReady;
             CameraView.CameraCapabilitiesChanged += OnCameraCapabilitiesChanged;
+            CameraView.CaptureFpsAdjusted += OnCaptureFpsAdjusted;
 
             ApplyMaxDelay();
         }
@@ -163,29 +165,69 @@ namespace Delay_Cam.Views
         private void OnCameraCapabilitiesChanged(object? sender, EventArgs e) => UpdateFpsWarning();
 
         /// <summary>
-        /// Affiche (ou masque) l'avertissement « cadence non prise en charge ».
+        /// Le matériel ne tient pas la cadence demandée : le moteur l'a ramenée à une
+        /// valeur tenable. On aligne l'UI et on explique la bascule dans le bandeau
+        /// (seul message affiché pour ce cas — plus de doublon blanc sur l'aperçu).
+        /// </summary>
+        private void OnCaptureFpsAdjusted(object? sender, int fps)
+        {
+            int requested = _selectedFps;
+            _selectedFps = fps;
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                int[] values = [30, 60, 120, 240];
+                int index = Array.IndexOf(values, fps);
+                if (index >= 0 && FpsPicker.SelectedIndex != index)
+                {
+                    FpsPicker.SelectedIndex = index;
+                }
+
+                FpsLabel.Text = $"{fps} fps";
+
+                ShowFpsNotice(requested > fps
+                    ? $"{requested} fps non pris en charge → bascule sur {fps} fps " +
+                      "(maximum de cette caméra)"
+                    : $"{fps} fps appliqués");
+            });
+
+            LogService.Warning("CameraPage", $"Cadence ajustée : {requested} → {fps} fps");
+        }
+
+        /// <summary>Affiche le bandeau rouge d'information de cadence (masqué après 6 s).</summary>
+        private void ShowFpsNotice(string message)
+        {
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                FpsWarningLabel.Text = message;
+                FpsWarningOverlay.IsVisible = true;
+            });
+
+            _fpsNoticeTimer?.Dispose();
+            _fpsNoticeTimer = new System.Threading.Timer(_ =>
+            {
+                MainThread.BeginInvokeOnMainThread(() => FpsWarningOverlay.IsVisible = false);
+                _fpsNoticeTimer?.Dispose();
+                _fpsNoticeTimer = null;
+            }, null, 6000, System.Threading.Timeout.Infinite);
+        }
+
+        /// <summary>
+        /// Affiche l'avertissement « cadence non prise en charge » si la sélection
+        /// courante dépasse ce que la caméra active sait tenir.
         ///
         /// La cadence maximale dépend du capteur : sur le HONOR VKJ-NX9, la dorsale
         /// annonce 240 fps en haute cadence alors que la frontale plafonne à 30 fps.
-        /// Sans ce message, sélectionner 240 fps en frontale laisserait croire que la
-        /// cadence est appliquée.
         /// </summary>
         private void UpdateFpsWarning()
         {
             int max = CameraView.MaxSupportedFps;
 
-            MainThread.BeginInvokeOnMainThread(() =>
+            if (max > 0 && _selectedFps > max)
             {
-                bool unsupported = max > 0 && _selectedFps > max;
-
-                if (unsupported)
-                {
-                    FpsWarningLabel.Text =
-                        $"{_selectedFps} fps non pris en charge : cette caméra plafonne à {max} fps";
-                }
-
-                FpsWarningOverlay.IsVisible = unsupported;
-            });
+                ShowFpsNotice(
+                    $"{_selectedFps} fps non pris en charge : cette caméra plafonne à {max} fps");
+            }
         }
 
         /// <summary>Bascule frontale ↔ dorsale (le pipeline est recréé côté moteur).</summary>

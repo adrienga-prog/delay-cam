@@ -200,8 +200,19 @@ namespace Delay_Cam.Platforms.Android.Camera
         public event EventHandler? CapabilitiesChanged;
 
         /// <summary>
-        /// Recalcule la cadence maximale tenable : maximum des plages haute cadence,
-        /// sinon plafond des plages AE « normales ».
+        /// Émis avec la nouvelle valeur quand la cadence demandée est ramenée à une
+        /// cadence réellement tenable (l'UI doit alors se mettre à jour).
+        /// </summary>
+        public event EventHandler<int>? CaptureFpsAdjusted;
+
+        /// <summary>
+        /// Recalcule la cadence maximale tenable **par l'application** sur la caméra
+        /// active, et ramène la demande si elle la dépasse.
+        ///
+        /// Tant que la session haute cadence n'est pas activée
+        /// (<see cref="EnableHighSpeedCapture"/>), la limite réelle est celle des plages
+        /// AE « normales » (30 fps) même si le capteur annonce 240 fps : mieux vaut
+        /// basculer explicitement sur une cadence tenable que laisser croire au 240.
         /// </summary>
         private void UpdateMaxSupportedFps()
         {
@@ -213,22 +224,34 @@ namespace Delay_Cam.Platforms.Android.Camera
                 ? 0
                 : _aeFpsRanges.Max(range => range.Upper);
 
-            int max = Math.Max(highSpeedMax, normalMax);
-            if (max <= 0)
+            int deliverable = EnableHighSpeedCapture
+                ? Math.Max(highSpeedMax, normalMax)
+                : normalMax;
+
+            if (deliverable <= 0)
             {
                 return;
             }
 
-            if (max == MaxSupportedFps)
+            if (deliverable != MaxSupportedFps)
             {
-                return;
+                MaxSupportedFps = deliverable;
+
+                AppLog.Info("Camera",
+                    $"Cadence maximale tenable : {deliverable} fps (capteur : haute cadence " +
+                    $"{highSpeedMax} fps, plages AE {normalMax} fps, session haute cadence " +
+                    $"{(EnableHighSpeedCapture ? "activée" : "désactivée")})");
             }
 
-            MaxSupportedFps = max;
+            if (_requestedFps > deliverable)
+            {
+                AppLog.Warn("Camera",
+                    $"{_requestedFps} fps demandés : bascule automatique sur {deliverable} fps " +
+                    "(cadence maximale tenable par cette caméra)");
 
-            AppLog.Info("Camera",
-                $"Cadence maximale de cette caméra : {max} fps " +
-                $"(haute cadence {highSpeedMax} fps, plages AE {normalMax} fps)");
+                _requestedFps = deliverable;
+                CaptureFpsAdjusted?.Invoke(this, deliverable);
+            }
 
             CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -250,6 +273,18 @@ namespace Delay_Cam.Platforms.Android.Camera
         {
             fps = Math.Clamp(fps, 15, 240);
 
+            // Basculer vers une cadence tenable plutôt que d'accepter une valeur que le
+            // matériel ne sait pas produire (l'UI est prévenue et se met à jour).
+            if (MaxSupportedFps > 0 && fps > MaxSupportedFps)
+            {
+                AppLog.Warn("Camera",
+                    $"{fps} fps non tenables : bascule sur {MaxSupportedFps} fps " +
+                    "(maximum de cette caméra)");
+
+                fps = MaxSupportedFps;
+                CaptureFpsAdjusted?.Invoke(this, fps);
+            }
+
             if (_requestedFps == fps)
             {
                 return;
@@ -258,14 +293,6 @@ namespace Delay_Cam.Platforms.Android.Camera
             _requestedFps = fps;
             _highSpeedUnsupported = false;   // nouvelle tentative autorisée
             AppLog.Info("Camera", $"Cadence de capture demandée : {fps} fps");
-
-            // Prévenir tout de suite si l'appareil ne sait pas tenir cette cadence :
-            // sinon l'utilisateur croit filmer en 240 fps alors que la capture plafonne
-            // à la cadence matérielle (30 fps sur la plupart des capteurs frontaux).
-            if (MaxSupportedFps > 0 && fps > MaxSupportedFps)
-            {
-                Raise($"{fps} fps non pris en charge : cette caméra plafonne à {MaxSupportedFps} fps");
-            }
 
             if (_running && EnableHighSpeedCapture)
             {
@@ -678,9 +705,6 @@ namespace Delay_Cam.Platforms.Android.Camera
                     $"({_highSpeedConfigs.Count} configuration(s) connue(s)) → repli en mode normal, " +
                     "la cadence réelle sera celle du matériel (≤ 30 fps)");
 
-                Raise(MaxSupportedFps > 0
-                    ? $"{_requestedFps} fps non pris en charge : cette caméra plafonne à {MaxSupportedFps} fps"
-                    : $"Caméra limitée : {_requestedFps} fps indisponible");
                 return;
             }
 
@@ -1078,27 +1102,23 @@ namespace Delay_Cam.Platforms.Android.Camera
                 return false;
             }
 
-            var ordered = _requestedFps > 30
-                ? candidates.Where(c => c.SupportsFps).OrderByDescending(c => c.IsFront).ToList()
-                : new List<(string Id, CameraCharacteristics Characteristics, bool IsFront, bool SupportsFps)>();
-
-            if (ordered.Count == 0)
+            // La cadence demandée ne pilote PLUS le choix de la caméra : elle est ramenée
+            // à ce que la caméra retenue sait tenir (bascule signalée à l'utilisateur).
+            // Choisir une autre caméra « parce qu'elle ferait du 240 » surprenait : on se
+            // retrouvait en frontale sans l'avoir demandé.
+            if (_requestedFps > 30)
             {
-                if (_requestedFps > 30)
-                {
-                    AppLog.Warn("Camera",
-                        $"Aucune caméra n'expose {_requestedFps} fps → repli sur la caméra frontale " +
-                        "et cadence normale (≤ 30 fps)");
-                }
+                var capable = candidates.Where(c => c.SupportsFps).ToList();
 
-                ordered = candidates.OrderByDescending(c => c.IsFront).ToList();
-            }
-            else
-            {
                 AppLog.Info("Camera",
-                    $"Caméra {ordered[0].Id} retenue pour la haute cadence " +
-                    $"({(ordered[0].IsFront ? "frontale" : "arrière")})");
+                    capable.Count > 0
+                        ? $"Caméras capables de {_requestedFps} fps : " +
+                          string.Join(", ", capable.Select(c => c.Id))
+                        : $"Aucune caméra ne peut tenir {_requestedFps} fps : la cadence sera " +
+                          "ramenée au maximum tenable");
             }
+
+            var ordered = candidates.OrderByDescending(c => c.IsFront).ToList();
 
             // Choix manuel de l'utilisateur (bouton de bascule) : prioritaire s'il reste valide.
             if (_preferredCameraId != null)
@@ -1514,6 +1534,15 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             if (image == null) return;
 
+            // Tampon de lecture « plan entier » (aperçu ET encodage) : un seul accès JNI
+            // par plan au lieu d'un par ligne, qui verrouillait le buffer graphique et
+            // coûtait jusqu'à 775 ms par frame 720p.
+            int planeScratchNeeded = _captureWidth * _captureHeight * 2;
+            if (_planeScratch.Length < planeScratchNeeded)
+            {
+                _planeScratch = new byte[planeScratchNeeded];
+            }
+
             try
             {
                 if (_highSpeed)
@@ -1553,7 +1582,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                             DelayCamSettings.PreviewWidth,
                             DelayCamSettings.PreviewHeight,
                             _previewScratch,
-                            _rowScratch))
+                            _planeScratch))
                     {
                         _ring.Publish(_previewScratch, timestampNs);
                         _lastStoredNs = timestampNs;
@@ -1587,12 +1616,6 @@ namespace Delay_Cam.Platforms.Android.Camera
                 var encoder = _encoder;
                 if (encoder != null && encoder.IsRunning)
                 {
-                    int planeScratchNeeded = _captureWidth * _captureHeight * 2;
-                    if (_planeScratch.Length < planeScratchNeeded)
-                    {
-                        _planeScratch = new byte[planeScratchNeeded];
-                    }
-
                     if (encoder.TryRentBuffer(out var buffer) && buffer != null)
                     {
                         long copyStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
