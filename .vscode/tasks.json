@@ -68,6 +68,19 @@
             }
         },
         {
+            "label": "Lancer la maquette Windows",
+            "detail": "Ouvre la fenêtre de maquette (412x915) sans débogueur. Le build doit être à jour : utiliser « dotnet: build windows (Debug) » avant.",
+            "type": "process",
+            "command": "${workspaceFolder}/bin/Debug/net10.0-windows10.0.19041.0/win-x64/Delay Cam.exe",
+            "args": [],
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
             "label": "adb: list devices",
             "detail": "Appareils Android connectés (adb non présent dans le PATH).",
             "type": "process",

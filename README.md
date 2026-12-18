@@ -213,6 +213,9 @@ uniquement).
 
 - **VS Code** : onglet *Exécuter et déboguer* → choisir
   **`Delay Cam — Windows (maquette)`** → F5 (tâche de build incluse).
+- **VS Code, sans débogueur** : `Terminal > Exécuter la tâche… >`
+  **`Lancer la maquette Windows`** (la fenêtre reste ouverte tant que la tâche
+  tourne ; `Ctrl+C` dans le terminal la ferme).
 - **Ligne de commande** :
   `dotnet build "Delay Cam.csproj" -f net10.0-windows10.0.19041.0`
   puis `.\bin\Debug\net10.0-windows10.0.19041.0\win-x64\Delay Cam.exe`.
@@ -236,6 +239,37 @@ uniquement).
   s'exécutent pas : valider ces points sur le téléphone.
 - Le texte/les couleurs du substitut se règlent dans `Controls/DelayedCameraView.cs`,
   bloc `#elif WINDOWS`.
+
+### « La fenêtre de maquette a disparu »
+
+C'est une **application Windows normale** : elle se ferme si on la ferme, si la
+tâche/le debug est arrêté, ou si un `dotnet build` doit réécrire l'exécutable
+(fichier verrouillé). Ce n'est pas un plantage. Pour la rouvrir :
+
+- `Terminal > Exécuter la tâche… > Lancer la maquette Windows`, ou
+- F5 sur `Delay Cam — Windows (maquette)`.
+
+Si elle se ferme **immédiatement** au lancement, c'est un vrai crash : lancer
+l'exécutable depuis un terminal pour lire la sortie, ou consulter le journal
+applicatif (même mécanisme que sur Android, `AppLog`).
+
+### Éditeur visuel : extension « MAUI Designer » (installée)
+
+Une extension tierce (**beta, gratuite**, de GMPrakhar) apporte un vrai designer
+WYSIWYG : glisser-déposer, poignées de redimensionnement, panneau de propriétés,
+et **écriture des changements dans le fichier XAML**.
+
+- Installation : faite dans **Visual Studio 2026 Community**
+  (`%LOCALAPPDATA%\Microsoft\VisualStudio\18.0_09211cbc\Extensions\…`).
+- Ouverture : dans l'*Explorateur de solutions*, **clic droit sur
+  `Views/CameraPage.xaml` → Ouvrir avec… → MAUI Designer**. Cochez « Définir par
+  défaut » si vous voulez l'ouvrir ainsi systématiquement.
+- Rendu : MAUI réel **sous Windows** (donc l'aperçu caméra y est le substitut, et
+  le rendu diffère légèrement d'Android). Sauvegarder le XAML puis faire un
+  `git diff` pour relire ce que le designer a écrit : c'est une **beta**, on ne
+  laisse pas le designer réécrire tout un fichier sans relire.
+- L'onglet standard de Visual Studio reste accessible via *Ouvrir avec… →
+  Éditeur XAML*, et le Hot Reload continue de fonctionner sur ce que vous y tapez.
 
 ## Cadences d'enregistrement (30 / 60 / 120 / 240 fps)
 

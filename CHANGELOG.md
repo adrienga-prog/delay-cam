@@ -35,6 +35,21 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.5.1-alpha.1] - 2026-12-18
+
+Outillage de l'interface.
+
+### Ajouté
+- Extension **MAUI Designer** (GMPrakhar, beta gratuite) installée dans
+  **Visual Studio 2026 Community** : designer WYSIWYG du XAML (glisser-déposer,
+  poignées de redimensionnement, panneau de propriétés) qui **réécrit le fichier
+  XAML**. Ouverture par clic droit sur un `.xaml` → *Ouvrir avec… → MAUI Designer*.
+- Tâche VS Code **`Lancer la maquette Windows`** : rouvre la fenêtre de maquette en
+  un clic, sans débogueur.
+- README : pourquoi une fenêtre de maquette « disparaît » (application Windows
+  normale : fermeture, arrêt du debug, build qui réécrit l'exécutable — rien à voir
+  avec un plantage) et mode d'emploi du designer.
+
 ## [0.5.0-alpha.1] - 2026-12-18
 
 Travailler l'interface **sur PC**, sans téléphone branché.
