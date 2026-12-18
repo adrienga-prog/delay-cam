@@ -18,7 +18,10 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
-## [Non publié]
+## [0.9.1-beta.1] - 2026-12-18
+
+Correctif post-release : `versionCode` **901** — le **900** est déjà importé dans Play, son
+code est donc réservé (un `versionCode` ne sert jamais deux fois).
 
 ### Corrigé — « Caméra arrière en cours d'ouverture » restait affiché
 - Le message est émis par le moteur à chaque (ré)ouverture de caméra, mais l'UI ne
