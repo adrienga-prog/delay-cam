@@ -35,6 +35,19 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.7.1-alpha.1] - 2026-12-18
+
+### Modifié — états des deux boutons principaux
+- Bouton **Démarrer** : en marche, le picto devient **PlaySTOP** (`play_stop.png`) et le
+  libellé affiche « Arrêter » ; au repos, retour à `play.png` / « Démarrer ».
+- Bouton **Enregistrer** : pendant l'enregistrement, le picto devient **RecSTOP**
+  (`rec_stop.png`) et le libellé affiche « **Arrêter** » ; au repos, `rec.png` /
+  « Enregistrer ».
+- Les deux pictos fournis (`playSTOP.png`, `recSTOP.png`) ont été renommés
+  `play_stop.png` / `rec_stop.png` (Resizetizer refuse les majuscules et les rendait
+  invisibles à la build) et sont désormais référencés dans `CameraPage.xaml` ;
+  `stop.png` n'est plus utilisé.
+
 ## [0.7.0-alpha.1] - 2026-12-18
 
 **Capture haute cadence native (120/240 fps réels)** — plus aucun ralenti simulé.

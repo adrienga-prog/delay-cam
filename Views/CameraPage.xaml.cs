@@ -630,6 +630,7 @@ namespace Delay_Cam.Views
                 {
                     RecIcon.IsVisible = false;
                     RecStopIcon.IsVisible = true;
+                    RecordLabel.Text = "Arrêter";
                     RecordingDurationLabel.IsVisible = true;
                     FpsPicker.IsEnabled = false;
                 });
@@ -664,6 +665,7 @@ namespace Delay_Cam.Views
                     SavingOverlay.IsVisible = false;
                     RecIcon.IsVisible = true;
                     RecStopIcon.IsVisible = false;
+                    RecordLabel.Text = "Enregistrer";
                     RecordingDurationLabel.IsVisible = false;
                     RecordingDurationLabel.Text = "0s";
                     FpsPicker.IsEnabled = true;

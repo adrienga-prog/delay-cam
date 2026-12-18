@@ -290,7 +290,7 @@
                                        Aspect="AspectFill"
                                        IsVisible="True" />
                                 <Image x:Name="StopIcon"
-                                       Source="stop.png"
+                                       Source="play_stop.png"
                                        WidthRequest="59"
                                        HeightRequest="59"
                                        Aspect="AspectFill"
@@ -324,14 +324,15 @@
                                        Aspect="AspectFill"
                                        IsVisible="True" />
                                 <Image x:Name="RecStopIcon"
-                                       Source="stop.png"
+                                       Source="rec_stop.png"
                                        WidthRequest="59"
                                        HeightRequest="59"
                                        Aspect="AspectFill"
                                        IsVisible="False" />
                             </Grid>
                         </Border>
-                        <Label Text="Enregistrer"
+                        <Label x:Name="RecordLabel"
+                               Text="Enregistrer"
                                FontSize="11"
                                TextColor="White"
                                HorizontalTextAlignment="Center" />
