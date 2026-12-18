@@ -468,4 +468,29 @@ restent utiles pour valider une version avant de la diffuser.
 - conserver l'`.aab` et le tag git `v0.9.0-beta.1` : seule copie exacte de ce qui a été
   publié.
 
+### 14.3 APK de test (hors Play)
+
+Play n'accepte que l'`.aab`, mais un **APK signé** reste pratique pour installer
+l'application à la main sur un appareil :
+
+```powershell
+# APK Release signé (même clé d'upload que le bundle)
+dotnet build "Delay Cam.csproj" -t:Build -f net10.0-android -c Release -p:AndroidPackageFormat=apk
+
+# résultat : bin\Release\net10.0-android\com.tlbstudio.gallidelaycam-Signed.apk
+adb install -r "bin\Release\net10.0-android\com.tlbstudio.gallidelaycam-Signed.apk"
+```
+
+Vérification de la signature (JDK du SDK Android) :
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Android\openjdk\jdk-21.0.13.1'
+& "C:\Program Files (x86)\Android\android-sdk\build-tools\37.0.0\apksigner.bat" `
+    verify --print-certs "bin\Release\net10.0-android\com.tlbstudio.gallidelaycam-Signed.apk"
+```
+
+Attendu : `CN=GalliDelay Cam, OU=Android, O=Galli, C=FR` et le même `versionCode` que
+l'`.aab`. L'APK ne doit **jamais** être déposé sur Play.
+
+
 
