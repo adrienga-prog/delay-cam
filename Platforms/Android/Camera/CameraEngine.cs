@@ -31,7 +31,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// Le ralenti est donc obtenu **côté fichier** : capture 30 fps, timestamps
         /// espacés selon le facteur demandé (240 → ×8).
         /// </summary>
-        private static readonly bool EnableHighSpeedCapture = false;
+        private static readonly bool EnableHighSpeedCapture = true;
 
         private readonly global::Android.Content.Context _context;
         private readonly DelayFrameRing _ring;
@@ -83,6 +83,16 @@ namespace Delay_Cam.Platforms.Android.Camera
         private global::Android.Graphics.SurfaceTexture? _probeTexture;
         private HighSpeedSurfaceEncoder? _probeEncoder;
         private AndroidSurface? _previewSurface;
+
+        /// <summary>
+        /// Surface d'aperçu fournie par le rendu OpenGL (SurfaceTexture consommée en
+        /// texture externe). Utilisée comme cible de session en haute cadence : le HAL
+        /// refuse toutes les autres combinaisons.
+        /// </summary>
+        private AndroidSurface? _hsPreviewSurface;
+
+        /// <summary>Fournisseur de la SurfaceTexture d'aperçu (posé par le handler MAUI).</summary>
+        public Func<AndroidSurface?>? HighSpeedSurfaceProvider { get; set; }
         private long _probeFrames;
         private long _probeReported;
         private bool _isHighSpeedRecording;
@@ -485,20 +495,26 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                     _surface = _probeEncoder.InputSurface;
 
-                    // Le HAL exige AUSSI une cible d'aperçu (validé sur l'appareil : la
-                    // rafale n'est acceptée qu'avec aperçu + encodeur). On utilise un
-                    // ImageReader PRIVATE : ses images sont simplement libérées, aucune
-                    // conversion n'est faite, donc aucun coût CPU.
-                    // ImageReader PRIVATE (API 23) : le mode haute cadence l'exige de toute façon.
-#pragma warning disable CA1416
-                    _imageReader = ImageReader.NewInstance(
-                        _captureWidth,
-                        _captureHeight,
-                        global::Android.Graphics.ImageFormatType.Private,
-                        4);
-#pragma warning restore CA1416
-                    _imageReader.SetOnImageAvailableListener(new FrameListener(this), _cameraHandler);
-                    _previewSurface = _imageReader.Surface;
+                    // Le HAL n'accepte la rafale qu'avec **SurfaceTexture + surface
+                    // d'encodeur** (un ImageReader, même PRIVATE, est refusé : la liste de
+                    // requêtes haute cadence revient vide). La SurfaceTexture est consommée
+                    // par le rendu OpenGL en texture externe : aperçu direct, sans copie CPU.
+                    _hsPreviewSurface = HighSpeedSurfaceProvider?.Invoke();
+
+                    if (_hsPreviewSurface == null)
+                    {
+                        AppLog.Error("Camera",
+                            "SurfaceTexture d'aperçu indisponible : haute cadence impossible, repli en mode normal");
+
+                        _probeEncoder.Release();
+                        _probeEncoder = null;
+                        _surface = null;
+
+                        StopCore("aperçu haute cadence indisponible");
+                        _highSpeedUnsupported = true;
+                        MainThread.BeginInvokeOnMainThread(StartCore);
+                        return;
+                    }
                 }
                 else
                 {
@@ -1035,6 +1051,10 @@ namespace Delay_Cam.Platforms.Android.Camera
             try { _previewSurface?.Release(); } catch { }
             _previewSurface = null;
 
+            // La SurfaceTexture d'aperçu haute cadence appartient au rendu OpenGL : elle
+            // doit survivre aux recréations de session, on ne la libère donc pas ici.
+            _hsPreviewSurface = null;
+
             var thread = _cameraThread;
             _cameraThread = null;
             _cameraHandler = null;
@@ -1168,6 +1188,12 @@ namespace Delay_Cam.Platforms.Android.Camera
                 MaxSupportedFps = 0;
                 _aeFpsRanges.Clear();
                 _highSpeedConfigs.Clear();
+
+                // La cadence avait pu être ramenée sur la caméra précédente (30 sur la
+                // frontale) : on retente l'intention de l'utilisateur sur celle-ci, sinon
+                // la dorsale ne serait jamais tentée en 120/240 fps.
+                _requestedFps = Math.Clamp(DesiredCaptureFps, 15, 240);
+                _highSpeedUnsupported = false;
             }
 
             var orientation = characteristics.Get(CameraCharacteristics.SensorOrientation) as Java.Lang.Integer;
@@ -1294,7 +1320,7 @@ namespace Delay_Cam.Platforms.Android.Camera
 
 #pragma warning disable CA1422 // API 30+ : SessionConfiguration(SessionType.HighSpeed), non géré par tous les HAL
                     var highSpeedSurfaces = new List<AndroidSurface>();
-                    if (_previewSurface != null) highSpeedSurfaces.Add(_previewSurface);
+                    if (_hsPreviewSurface != null) highSpeedSurfaces.Add(_hsPreviewSurface);
                     if (_probeEncoder?.InputSurface != null) highSpeedSurfaces.Add(_probeEncoder.InputSurface);
                     if (highSpeedSurfaces.Count == 0 && surface != null) highSpeedSurfaces.Add(surface);
 
@@ -1427,9 +1453,9 @@ namespace Delay_Cam.Platforms.Android.Camera
                     return;
                 }
 
-                if (_previewSurface != null)
+                if (_hsPreviewSurface != null)
                 {
-                    request.AddTarget(_previewSurface);
+                    request.AddTarget(_hsPreviewSurface);
                 }
 
                 if (_probeEncoder?.InputSurface != null)
@@ -1437,7 +1463,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                     request.AddTarget(_probeEncoder.InputSurface);
                 }
 
-                if (_previewSurface == null && _probeEncoder?.InputSurface == null)
+                if (_hsPreviewSurface == null && _probeEncoder?.InputSurface == null)
                 {
                     request.AddTarget(surface);
                 }

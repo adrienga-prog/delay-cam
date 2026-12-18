@@ -35,6 +35,47 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.7.0-alpha.1] - 2026-12-18
+
+**Capture haute cadence native (120/240 fps réels)** — plus aucun ralenti simulé.
+
+### Ajouté
+- **Aperçu en texture externe OpenGL** : la `SurfaceTexture` exigée par le HAL est
+  consommée par le rendu (`samplerExternalOES` + `updateTexImage()` sur le thread GL).
+  Sans ce consommateur, une SurfaceTexture cesse de recevoir des images.
+- Session contrainte haute cadence réellement utilisée : cibles
+  **SurfaceTexture + surface d'entrée MediaCodec** (la seule combinaison acceptée par
+  le HAL de cet appareil ; un ImageReader, même PRIVATE, renvoie 0 requête).
+- Le moteur fournit à la session la `SurfaceTexture` du renderer
+  (`HighSpeedSurfaceProvider`), et retente la cadence **souhaitée** après une bascule
+  de caméra (la frontale avait ramené la demande à 30 fps).
+
+### Corrigé
+- **Muxer de l'encodeur haute cadence** : il ne démarrait jamais, car
+  `OutputFormatChanged` n'arrive qu'une fois — avant que l'utilisateur ne lance
+  l'enregistrement. Démarrage explicite au moment de l'enregistrement
+  (`StartMuxerIfPossible`, idempotent et verrouillé).
+
+### Mesuré sur appareil (HONOR VKJ-NX9, caméra dorsale)
+```
+[Camera] Création d'une session CONTRAINTE haute cadence (1280x720)
+[Camera] Surfaces de la session contrainte : 2 (aperçu + encodeur)
+[Probe]  createHighSpeedRequestList → 1 requête(s) (surface encodeur : oui)
+[Camera] Capture HAUTE CADENCE démarrée : 1280x720, AE [240-240], 1 requête(s) par rafale
+[HS]     +392 images / 2 s  ≈ 196 fps réellement captés
+[HS]     Muxer démarré : {frame-rate=240, width=1280, height=720}
+[HS]     Ralenti enregistré : …_240fps_ralenti.mp4 (2630 images, ×8)
+```
+Fichier : **82,5 s de vidéo à 30 fps** pour ~14 s de capture réelle, soit un ralenti
+**×6-8 fluide** avec ~200 images uniques par seconde (contre 15 avant).
+
+### Connu
+- **Aperçu en mode haute cadence** : rendu par texture externe, à confirmer sur
+  appareil (un quad plein écran dédié vient d'être ajouté ; sans lui l'aperçu restait
+  noir). La rotation/le cadrage « cover » de ce mode restent à affiner.
+- Le mode haute cadence n'a pas de buffer de délai (le flux va directement à
+  l'encodeur) : le curseur Délai ne s'applique qu'au mode normal.
+
 ## [0.6.2-alpha.1] - 2026-12-18
 
 ### Corrigé — le ralenti était perdu, et le fichier est maintenant fluide

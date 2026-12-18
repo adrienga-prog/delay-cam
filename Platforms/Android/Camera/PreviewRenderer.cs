@@ -43,6 +43,37 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
             """;
 
+        /// <summary>
+        /// Variante « texture externe » (SurfaceTexture alimentée par la caméra).
+        ///
+        /// Indispensable pour la haute cadence : le HAL n'accepte la rafale 120/240 fps
+        /// qu'avec une SurfaceTexture côté aperçu, et une SurfaceTexture **non consommée**
+        /// cesse de recevoir des images. On la consomme donc ici, via
+        /// <c>samplerExternalOES</c> + <c>updateTexImage()</c> sur le thread GL.
+        /// </summary>
+        private const string ExternalVertexShaderSource = """
+            attribute vec2 aPosition;
+            attribute vec2 aTexCoord;
+            uniform mat4 uTexMatrix;
+            varying vec2 vTexCoord;
+            void main()
+            {
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+                vTexCoord = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
+            }
+            """;
+
+        private const string ExternalFragmentShaderSource = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+            varying vec2 vTexCoord;
+            uniform samplerExternalOES uTexExternal;
+            void main()
+            {
+                gl_FragColor = texture2D(uTexExternal, vTexCoord);
+            }
+            """;
+
         private readonly GlDelayPreviewView _owner = owner;
         private readonly float[] _positionData = new float[8];
         private readonly float[] _texCoordData = new float[8];
@@ -60,6 +91,24 @@ namespace Delay_Cam.Platforms.Android.Camera
         private int _uTexY;
         private int _uTexU;
         private int _uTexV;
+
+        // --- Rendu « texture externe » (haute cadence) ---
+        private int _externalProgram;
+        private int _extAPosition;
+        private int _extATexCoord;
+        private int _extUTexMatrix;
+        private int _extUTexExternal;
+        private int _externalTextureId;
+        private global::Android.Graphics.SurfaceTexture? _externalTexture;
+        private global::Android.Views.Surface? _highSpeedSurface;
+        private readonly float[] _texMatrix = new float[16];
+
+        /// <summary>
+        /// Surface alimentée par la caméra en haute cadence (SurfaceTexture consommée par
+        /// ce renderer). À fournir comme cible de session : sans elle, la rafale
+        /// 120/240 fps est refusée par le HAL.
+        /// </summary>
+        public global::Android.Views.Surface? HighSpeedSurface => _highSpeedSurface;
         private int _texY;
         private int _texU;
         private int _texV;
@@ -90,6 +139,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                 BuildProgram();
                 BuildTextures();
                 BuildBuffers();
+                BuildExternalProgram();
+                BuildExternalTexture();
 
                 _lastTimestamp = -1;
                 _emptySinceMs = 0;
@@ -181,6 +232,20 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
 
             _engineMissingLogged = false;
+
+            // Haute cadence : l'aperçu vient directement de la SurfaceTexture (texture
+            // externe), il n'y a ni buffer de délai ni conversion YUV.
+            if (Engine?.IsHighSpeedMode == true && _externalTexture != null && _externalProgram != 0)
+            {
+                if (_geometryDirty)
+                {
+                    RebuildGeometry();
+                    _geometryDirty = false;
+                }
+
+                DrawExternal();
+                return;
+            }
 
             var stats = engine.Stats;
             long now = global::Android.OS.SystemClock.ElapsedRealtimeNanos();
@@ -302,6 +367,129 @@ namespace Delay_Cam.Platforms.Android.Camera
                 GLES20.GlLuminance,
                 GLES20.GlUnsignedByte,
                 upload);
+        }
+
+        /// <summary>Programme « samplerExternalOES » (aperçu haute cadence).</summary>
+        private void BuildExternalProgram()
+        {
+            try
+            {
+                int vertex = CompileShader(GLES20.GlVertexShader, ExternalVertexShaderSource);
+                int fragment = CompileShader(GLES20.GlFragmentShader, ExternalFragmentShaderSource);
+
+                _externalProgram = GLES20.GlCreateProgram();
+                GLES20.GlAttachShader(_externalProgram, vertex);
+                GLES20.GlAttachShader(_externalProgram, fragment);
+                GLES20.GlLinkProgram(_externalProgram);
+
+                int[] status = new int[1];
+                GLES20.GlGetProgramiv(_externalProgram, GLES20.GlLinkStatus, status, 0);
+                if (status[0] == 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Liaison shader externe : {GLES20.GlGetProgramInfoLog(_externalProgram)}");
+                }
+
+                _extAPosition = GLES20.GlGetAttribLocation(_externalProgram, "aPosition");
+                _extATexCoord = GLES20.GlGetAttribLocation(_externalProgram, "aTexCoord");
+                _extUTexMatrix = GLES20.GlGetUniformLocation(_externalProgram, "uTexMatrix");
+                _extUTexExternal = GLES20.GlGetUniformLocation(_externalProgram, "uTexExternal");
+
+                AppLog.Info("GL",
+                    $"Programme texture externe={_externalProgram}, aPosition={_extAPosition}, " +
+                    $"aTexCoord={_extATexCoord}");
+            }
+            catch (Exception ex)
+            {
+                _externalProgram = 0;
+                AppLog.Error("GL", $"Shader texture externe indisponible : {ex.Message}");
+            }
+        }
+
+        /// <summary>Crée la texture OES et la SurfaceTexture qui l'alimente (thread GL).</summary>
+        private void BuildExternalTexture()
+        {
+            try
+            {
+                int[] textures = new int[1];
+                GLES20.GlGenTextures(1, textures, 0);
+                _externalTextureId = textures[0];
+
+                GLES20.GlBindTexture(GLES11Ext.GlTextureExternalOes, _externalTextureId);
+                GLES20.GlTexParameteri(GLES11Ext.GlTextureExternalOes, GLES20.GlTextureMinFilter, GLES20.GlLinear);
+                GLES20.GlTexParameteri(GLES11Ext.GlTextureExternalOes, GLES20.GlTextureMagFilter, GLES20.GlLinear);
+                GLES20.GlTexParameteri(GLES11Ext.GlTextureExternalOes, GLES20.GlTextureWrapS, GLES20.GlClampToEdge);
+                GLES20.GlTexParameteri(GLES11Ext.GlTextureExternalOes, GLES20.GlTextureWrapT, GLES20.GlClampToEdge);
+
+                _externalTexture = new global::Android.Graphics.SurfaceTexture(_externalTextureId);
+                _externalTexture.SetDefaultBufferSize(1280, 720);
+                _highSpeedSurface = new global::Android.Views.Surface(_externalTexture);
+
+                AppLog.Info("GL",
+                    $"SurfaceTexture haute cadence prête (texture OES={_externalTextureId}), surface=OK");
+            }
+            catch (Exception ex)
+            {
+                _externalTexture = null;
+                _highSpeedSurface = null;
+                AppLog.Error("GL", $"SurfaceTexture externe indisponible : {ex.Message}");
+            }
+        }
+
+        /// <summary>Quad plein écran dédié au rendu externe (coordonnées neutres 0..1).</summary>
+        private readonly float[] _extPositionData = [-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f];
+        private readonly float[] _extTexCoordData = [0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f];
+        private JavaNio.FloatBuffer? _extPositions;
+        private JavaNio.FloatBuffer? _extTexCoords;
+
+        /// <summary>Consomme la SurfaceTexture (updateTexImage) et l'affiche.</summary>
+        private void DrawExternal()
+        {
+            var texture = _externalTexture;
+            if (texture == null) return;
+
+            try
+            {
+                texture.UpdateTexImage();
+                texture.GetTransformMatrix(_texMatrix);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("GL", $"updateTexImage impossible : {ex.Message}");
+                return;
+            }
+
+            if (_extPositions == null || _extTexCoords == null)
+            {
+                var positionBuffer = JavaNio.ByteBuffer.AllocateDirect(_extPositionData.Length * 4);
+                positionBuffer.Order(JavaNio.ByteOrder.NativeOrder());
+                _extPositions = positionBuffer.AsFloatBuffer();
+                _extPositions.Put(_extPositionData);
+                _extPositions.Position(0);
+
+                var texCoordBuffer = JavaNio.ByteBuffer.AllocateDirect(_extTexCoordData.Length * 4);
+                texCoordBuffer.Order(JavaNio.ByteOrder.NativeOrder());
+                _extTexCoords = texCoordBuffer.AsFloatBuffer();
+                _extTexCoords.Put(_extTexCoordData);
+                _extTexCoords.Position(0);
+            }
+
+            GLES20.GlUseProgram(_externalProgram);
+
+            GLES20.GlActiveTexture(GLES20.GlTexture0);
+            GLES20.GlBindTexture(GLES11Ext.GlTextureExternalOes, _externalTextureId);
+            GLES20.GlUniform1i(_extUTexExternal, 0);
+            GLES20.GlUniformMatrix4fv(_extUTexMatrix, 1, false, _texMatrix, 0);
+
+            _extPositions.Position(0);
+            GLES20.GlEnableVertexAttribArray(_extAPosition);
+            GLES20.GlVertexAttribPointer(_extAPosition, 2, GLES20.GlFloat, false, 0, _extPositions);
+
+            _extTexCoords.Position(0);
+            GLES20.GlEnableVertexAttribArray(_extATexCoord);
+            GLES20.GlVertexAttribPointer(_extATexCoord, 2, GLES20.GlFloat, false, 0, _extTexCoords);
+
+            GLES20.GlDrawArrays(GLES20.GlTriangleStrip, 0, 4);
         }
 
         private void Draw()

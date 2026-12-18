@@ -44,6 +44,14 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
         }
 
+        /// <summary>
+        /// Surface alimentée par la caméra en haute cadence. Sa SurfaceTexture est
+        /// consommée par le rendu OpenGL (texture externe) : c'est la seule cible
+        /// d'aperçu que le HAL accepte avec la surface d'encodage pour la rafale
+        /// 120/240 fps.
+        /// </summary>
+        public global::Android.Views.Surface? HighSpeedSurface => _renderer.HighSpeedSurface;
+
         /// <summary>Orientation du capteur (0/90/180/270) + correction éventuelle, en degrés.</summary>
         public void SetOrientation(int sensorOrientation, int rotationOffsetDegrees)
         {

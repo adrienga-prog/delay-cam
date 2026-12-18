@@ -202,6 +202,11 @@ namespace Delay_Cam.Controls
             AppLog.Info("Pipeline", "Création du moteur caméra (handler MAUI)");
 
             _engine = new CameraEngine(Context);
+
+            // Le moteur a besoin de la SurfaceTexture d'aperçu (consommée en texture
+            // externe par le rendu) pour créer la session haute cadence acceptée par le HAL.
+            _engine.HighSpeedSurfaceProvider = () => PlatformView?.HighSpeedSurface;
+
             _engine.StatusChanged += OnEngineStatusChanged;
             _engine.PreviewReady += OnEnginePreviewReady;
             _engine.CameraChanged += OnEngineCameraChanged;

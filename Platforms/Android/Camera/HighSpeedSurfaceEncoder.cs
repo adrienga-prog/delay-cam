@@ -118,6 +118,12 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _trackIndex = -1;
                 _recording = true;
 
+                // L'événement OutputFormatChanged n'arrive qu'UNE fois, généralement bien
+                // avant que l'utilisateur ne lance l'enregistrement (l'encodeur tourne en
+                // continu depuis l'ouverture de la session). Sans cet appel, le muxer ne
+                // démarrait jamais : 0 échantillon écrit, fichier supprimé.
+                StartMuxerIfPossible();
+
                 AppLog.Info("HS",
                     $"Enregistrement haute cadence démarré : {_width}x{_height} capturé à {_captureFps} fps, " +
                     $"écrit à {_playbackFps} fps (ralenti ×{(double)_captureFps / _playbackFps:0.#})");
@@ -187,6 +193,43 @@ namespace Delay_Cam.Platforms.Android.Camera
             return null;
         }
 
+        private readonly object _muxerLock = new();
+
+        /// <summary>
+        /// Démarre le muxer dès que le format de sortie est connu. Idempotent et sûr
+        /// depuis les deux threads (enregistrement et drain) : l'événement
+        /// OutputFormatChanged n'arrive qu'une seule fois, souvent avant que
+        /// l'utilisateur ne lance l'enregistrement.
+        /// </summary>
+        private void StartMuxerIfPossible()
+        {
+            lock (_muxerLock)
+            {
+                if (!_recording || _muxerStarted || _muxer == null || _encoder == null) return;
+
+                try
+                {
+                    var format = _encoder.OutputFormat;
+                    if (format == null) return;
+
+                    _trackIndex = _muxer.AddTrack(format);
+                    if (_orientationHint != 0)
+                    {
+                        _muxer.SetOrientationHint(_orientationHint);
+                    }
+
+                    _muxer.Start();
+                    _muxerStarted = true;
+
+                    AppLog.Info("HS", $"Muxer démarré : {format}");
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("HS", $"Démarrage du muxer impossible : {ex.Message}");
+                }
+            }
+        }
+
         private void DrainLoop()
         {
             var info = new MediaCodec.BufferInfo();
@@ -199,19 +242,7 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                     if (index == (int)MediaCodecInfoState.OutputFormatChanged)
                     {
-                        if (_recording && !_muxerStarted && _muxer != null)
-                        {
-                            var outputFormat = _encoder.OutputFormat;
-                            if (outputFormat != null)
-                            {
-                                _trackIndex = _muxer.AddTrack(outputFormat);
-                                if (_orientationHint != 0) _muxer.SetOrientationHint(_orientationHint);
-                                _muxer.Start();
-                                _muxerStarted = true;
-                                AppLog.Info("HS", $"Muxer démarré : {outputFormat}");
-                            }
-                        }
-
+                        StartMuxerIfPossible();
                         continue;
                     }
 
