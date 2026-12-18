@@ -17,18 +17,22 @@
             "request": "launch",
             "project": "${workspaceFolder}/Delay Cam.csproj",
             "configuration": "Debug",
-            "targetFramework": "net10.0-android",
-            // Compile avant de déployer (tâche définie dans tasks.json).
-            "preLaunchTask": "dotnet: build android (Debug)"
+            "targetFramework": "net10.0-android"
 
-            // La cible (appareil / émulateur) n'est pas figée ici : l'extension
-            // utilise la cible persistée dans la barre d'état (sélection demandée
-            // une seule fois, puis mémorisée par projet).
+            // ⚠️ C'EST CETTE CONFIGURATION QU'IL FAUT SÉLECTIONNER DANS L'ONGLET
+            //    « Exécuter et déboguer » (liste déroulante en haut). Si F5 affiche
+            //    « Error processing launch options at field: program », c'est une
+            //    entrée « C#: Launch … » (débogueur coreclr) qui est active, pas
+            //    celle-ci.
             //
-            // Pour figer explicitement l'appareil actuellement branché
-            // (VKJ_NX9, série A5RUUT6313004722), remplacer la ligne ci-dessus par :
-            // "device": "A5RUUT6313004722",
-            // (ou le nom de l'AVD, ex. "MAUI_Emulator_API_36", pour l'émulateur)
+            // Pas de preLaunchTask : l'extension .NET MAUI construit et déploie
+            // elle-même l'application (elle injecte ses propres cibles MSBuild).
+            // La tâche « dotnet: build android (Debug) » de tasks.json reste
+            // disponible à la main (Terminal > Exécuter la tâche…).
+            //
+            // La cible (appareil / émulateur) n'est pas figée : l'extension utilise
+            // la cible persistée dans la barre d'état (choix demandé une seule fois).
+            // Pour la forcer : "device": "A5RUUT6313004722" (ou "MAUI_Emulator_API_36").
         }
     ]
 }

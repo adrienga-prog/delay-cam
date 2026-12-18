@@ -12,7 +12,8 @@ namespace Delay_Cam.Platforms.Android.Camera
     ///
     /// Une frame capturée alimente deux consommateurs, sans jamais passer par le
     /// thread UI et sans conversion JPEG :
-    ///  1. buffer de délai (frames 640×360 I420, poolées) lu par le rendu OpenGL ;
+    ///  1. buffer de dé
+    /// lai (frames 640×360 I420, poolées) lu par le rendu OpenGL ;
     ///  2. encodeur H.264 (frames 1280×720 I420 pleine résolution) si un
     ///     enregistrement est en cours.
     /// </summary>

@@ -116,6 +116,12 @@ Remarques :
 - **Fermer la session de debug de Visual Studio** avant de lancer F5 dans VS Code :
   les deux IDE verrouillent les mêmes fichiers (`obj`/`bin`) et le build échoue
   avec `XALNS7024 … file is locked`.
+- **Erreur `Error processing launch options at field: program`** : ce n'est pas la
+  configuration `.NET MAUI` qui est lancée mais une entrée **`C#: Launch …`**
+  (débogueur `coreclr`, inadapté à Android) restée sélectionnée dans l'onglet
+  *Exécuter et déboguer*. Correctif : ouvrir cet onglet (`Ctrl+Shift+D`), choisir
+  **`.NET MAUI — Android (Debug)`** dans la liste déroulante, puis F5. Le choix est
+  mémorisé pour le dossier de travail.
 - Les journaux applicatifs s'affichent dans *adb: logcat DelayCam* (ou dans le
   fichier décrit ci-dessus).
 - Le point d'arrêt doit être posé dans du code C# exécuté après le lancement
