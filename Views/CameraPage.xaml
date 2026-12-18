@@ -302,6 +302,7 @@
                                Text="Démarrer"
                                FontSize="11"
                                TextColor="White"
+                               Margin="0,10,0,0"
                                HorizontalTextAlignment="Center" />
                     </VerticalStackLayout>
 
@@ -336,6 +337,7 @@
                                Text="Enregistrer"
                                FontSize="11"
                                TextColor="White"
+                               Margin="0,10,0,0"
                                HorizontalTextAlignment="Center" />
                     </VerticalStackLayout>
 
@@ -361,6 +363,7 @@
                                FontSize="11"
                                FontAttributes="Bold"
                                TextColor="White"
+                               Margin="0,10,0,0"
                                HorizontalTextAlignment="Center" />
                     </VerticalStackLayout>
 

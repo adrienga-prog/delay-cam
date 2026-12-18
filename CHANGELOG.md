@@ -35,6 +35,13 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.7.3-alpha.1] - 2026-12-18
+
+### Modifié
+- **Espacement des libellés sous les boutons ronds** doublé : marge haute de 10 dp
+  ajoutée sur les trois libellés (« Démarrer », « Enregistrer », « 30 fps »).
+  Mesuré sur l'appareil : écart picto → texte passé de **29 px à 63 px**.
+
 ## [0.7.2-alpha.1] - 2026-12-18
 
 ### Corrigé — barres système à la couleur de l'application
