@@ -50,6 +50,19 @@ namespace Delay_Cam.Platforms.Android.Camera
         private volatile bool _reopenScheduled;
         private volatile bool _appInBackground;
 
+        // --- Mode de capture (normal ou haute cadence) ---
+        private bool _highSpeed;
+        private bool _highSpeedUnsupported;
+        private (int Lower, int Upper)? _highSpeedFpsRange;
+        private int _captureWidth = DelayCamSettings.CaptureWidth;
+        private int _captureHeight = DelayCamSettings.CaptureHeight;
+        private int _encodeWidth = DelayCamSettings.CaptureWidth;
+        private int _encodeHeight = DelayCamSettings.CaptureHeight;
+        private global::Android.Graphics.SurfaceTexture? _probeTexture;
+        private long _probeFrames;
+        private long _probeReported;
+        private readonly List<(int Width, int Height, int FpsMin, int FpsMax)> _highSpeedConfigs = new();
+
         public CameraEngine(global::Android.Content.Context context)
         {
             _context = context;
@@ -84,23 +97,46 @@ namespace Delay_Cam.Platforms.Android.Camera
             Interlocked.Exchange(ref _delayNs, ns);
         }
 
+        /// <summary>
+        /// Cadence de capture demandée (15-240 fps).
+        ///
+        /// Au-delà de 30 fps, une session Camera2 normale ne suffit pas : il faut une
+        /// <c>ConstrainedHighSpeedCaptureSession</c> (voir <see cref="ResolveCaptureMode"/>).
+        /// Le pipeline est recréé car le mode et la taille de capture changent.
+        /// </summary>
         public void SetCaptureFps(int fps)
         {
-            // Une session Camera2 « normale » n'accepte pas 120/240 fps : la capture
-            // haut débit exige une ConstrainedHighSpeedCaptureSession (non gérée ici).
-            // On borne donc la demande, et l'éventuel ralenti dépend du rapport
-            // capture/lecture à l'encodage.
-            _requestedFps = Math.Clamp(fps, 15, 60);
+            fps = Math.Clamp(fps, 15, 240);
 
-            if (_requestedFps != fps)
+            if (_requestedFps == fps)
             {
-                Raise($"Capture limitée à {_requestedFps} fps par la session caméra");
+                return;
             }
 
-            if (_running && _session != null && _device != null && _surface != null)
+            _requestedFps = fps;
+            _highSpeedUnsupported = false;   // nouvelle tentative autorisée
+            AppLog.Info("Camera", $"Cadence de capture demandée : {fps} fps");
+
+            if (_running)
             {
-                StartRepeating();
+                RestartPipeline($"cadence → {fps} fps");
             }
+        }
+
+        /// <summary>Recrée entièrement le pipeline (nouvelle ImageReader + nouvelle session).</summary>
+        private void RestartPipeline(string reason)
+        {
+            if (!MainThread.IsMainThread)
+            {
+                MainThread.BeginInvokeOnMainThread(() => RestartPipeline(reason));
+                return;
+            }
+
+            if (!_shouldBeRunning) return;
+
+            AppLog.Info("Camera", $"Redémarrage du pipeline ({reason})");
+            StopCore(reason);
+            StartCore();
         }
 
         private void Raise(string message) => StatusChanged?.Invoke(this, message);
@@ -186,20 +222,43 @@ namespace Delay_Cam.Platforms.Android.Camera
                 if (_characteristics != null)
                 {
                     LogCapabilities(_characteristics);
-                    ResolveFpsRange(_characteristics);
+                    ResolveCaptureMode();
+
+                    if (!_highSpeed)
+                    {
+                        ResolveFpsRange(_characteristics);
+                    }
                 }
 
-                _imageReader = ImageReader.NewInstance(
-                    DelayCamSettings.CaptureWidth,
-                    DelayCamSettings.CaptureHeight,
-                    global::Android.Graphics.ImageFormatType.Yuv420888,
-                    4);
-                _imageReader.SetOnImageAvailableListener(new FrameListener(this), _cameraHandler);
-                _surface = _imageReader.Surface;
+                if (_highSpeed)
+                {
+                    // SONDE DE DIAGNOSTIC : une session contrainte n'accepte en général
+                    // que des surfaces PRIVATE/SurfaceTexture (pas les ImageReader YUV).
+                    // On branche donc une SurfaceTexture pour vérifier que le capteur
+                    // délivre bien les frames à 120/240 fps.
+                    _probeTexture = new global::Android.Graphics.SurfaceTexture(0);
+                    _probeTexture.SetDefaultBufferSize(_captureWidth, _captureHeight);
+                    _probeTexture.SetOnFrameAvailableListener(new ProbeListener(this), _cameraHandler);
+                    _probeFrames = 0;
+                    _surface = new AndroidSurface(_probeTexture);
+                }
+                else
+                {
+                    _imageReader = ImageReader.NewInstance(
+                        _captureWidth,
+                        _captureHeight,
+                        global::Android.Graphics.ImageFormatType.Yuv420888,
+                        _highSpeed ? 8 : 4);
+                    _imageReader.SetOnImageAvailableListener(new FrameListener(this), _cameraHandler);
+                    _surface = _imageReader.Surface;
+                }
 
                 AppLog.Info("Camera",
-                    $"ImageReader {DelayCamSettings.CaptureWidth}x{DelayCamSettings.CaptureHeight} YUV_420_888 " +
-                    $"(maxImages=4), surface={(_surface != null ? "OK" : "NULL")}");
+                    _highSpeed
+                        ? $"Surface haute cadence : SurfaceTexture {_captureWidth}x{_captureHeight} " +
+                          $"(les sessions contraintes n'acceptent pas les ImageReader YUV)"
+                        : $"ImageReader {_captureWidth}x{_captureHeight} YUV_420_888 (maxImages=4), " +
+                          $"surface={(_surface != null ? "OK" : "NULL")}");
 
                 _lastStoredNs = 0;
                 _previewStarted = false;
@@ -241,6 +300,17 @@ namespace Delay_Cam.Platforms.Android.Camera
         private void HeartbeatTick()
         {
             AppLog.Debug("Heartbeat", Stats.SnapshotAndDescribe());
+
+            if (_highSpeed)
+            {
+                long total = Interlocked.Read(ref _probeFrames);
+                long delta = total - _probeReported;
+                _probeReported = total;
+
+                AppLog.Info("Probe",
+                    $"SurfaceTexture haute cadence : +{delta} frames depuis le dernier battement " +
+                    $"(total {total})");
+            }
 
             if (!_running || !_shouldBeRunning || _stopping) return;
 
@@ -334,8 +404,134 @@ namespace Delay_Cam.Platforms.Android.Camera
         }
 
         /// <summary>
+        /// Choisit le mode de capture : session normale (≤ 30 fps) ou session
+        /// contrainte haute cadence (120/240 fps) avec la configuration réellement
+        /// exposée par le capteur.
+        /// </summary>
+        private void ResolveCaptureMode()
+        {
+            _highSpeed = false;
+            _highSpeedFpsRange = null;
+            _captureWidth = DelayCamSettings.CaptureWidth;
+            _captureHeight = DelayCamSettings.CaptureHeight;
+            _encodeWidth = _captureWidth;
+            _encodeHeight = _captureHeight;
+
+            if (_requestedFps <= 30)
+            {
+                AppLog.Info("Camera", $"Mode capture NORMAL ({_captureWidth}x{_captureHeight}, {_requestedFps} fps)");
+                return;
+            }
+
+            if (_highSpeedUnsupported)
+            {
+                AppLog.Warn("Camera",
+                    $"Haute cadence déjà refusée par cet appareil : capture en mode normal " +
+                    $"({_captureWidth}x{_captureHeight}, 30 fps max)");
+                return;
+            }
+
+            var candidates = _highSpeedConfigs
+                .Where(config => config.FpsMin <= _requestedFps && config.FpsMax >= _requestedFps)
+                .OrderBy(config => config.FpsMax - config.FpsMin)      // plage la plus précise
+                .ThenBy(config => config.Width * config.Height)        // la plus petite surface
+                .ToList();
+
+            if (candidates.Count == 0)
+            {
+                AppLog.Error("Camera",
+                    $"Aucune configuration HAUTE CADENCE ne couvre {_requestedFps} fps sur cette caméra " +
+                    $"({_highSpeedConfigs.Count} configuration(s) connue(s)) → repli en mode normal, " +
+                    "la cadence réelle sera celle du matériel (≤ 30 fps)");
+
+                Raise($"Caméra limitée : {_requestedFps} fps indisponible");
+                return;
+            }
+
+            var best = candidates[0];
+            _highSpeed = true;
+            _captureWidth = best.Width;
+            _captureHeight = best.Height;
+            _highSpeedFpsRange = (best.FpsMin, best.FpsMax);
+
+            AppLog.Info("Camera",
+                $"Mode capture HAUTE CADENCE : {_captureWidth}x{_captureHeight}, " +
+                $"plage [{best.FpsMin}-{best.FpsMax}] pour une demande de {_requestedFps} fps");
+        }
+
+        /// <summary>
+        /// Taille d'encodage : on garde la résolution de capture si l'encodeur H.264
+        /// tient la cadence, sinon on descend par facteurs entiers (1×, 2×, 3× vers
+        /// 640×360) pour rester compatible avec la copie YUV décimée.
+        /// </summary>
+        private (int Width, int Height) ChooseEncodeSize()
+        {
+            var candidates = new List<(int Width, int Height)> { (_captureWidth, _captureHeight) };
+
+            if (_captureWidth % 2 == 0 && _captureHeight % 2 == 0)
+            {
+                candidates.Add((_captureWidth / 2, _captureHeight / 2));
+            }
+
+            candidates.Add((DelayCamSettings.PreviewWidth, DelayCamSettings.PreviewHeight));
+
+            foreach (var candidate in candidates.Distinct())
+            {
+                if (candidate.Width < 2 || candidate.Height < 2) continue;
+
+                if (EncoderSupports(candidate.Width, candidate.Height, _requestedFps))
+                {
+                    AppLog.Info("Encoder",
+                        $"Taille d'encodage retenue : {candidate.Width}x{candidate.Height} @ {_requestedFps} fps");
+                    return candidate;
+                }
+
+                AppLog.Warn("Encoder",
+                    $"{candidate.Width}x{candidate.Height} non supporté à {_requestedFps} fps par l'encodeur H.264");
+            }
+
+            AppLog.Error("Encoder",
+                $"Aucune taille d'encodage ne tient {_requestedFps} fps ; l'encodeur limitera la cadence " +
+                "(le ralenti sera moins marqué que demandé)");
+
+            return (_captureWidth, _captureHeight);
+        }
+
+        /// <summary>Interroge MediaCodec pour savoir si un encodeur H.264 matériel tient w×h à fps.</summary>
+        private static bool EncoderSupports(int width, int height, int fps)
+        {
+            try
+            {
+                var list = new MediaCodecList(MediaCodecListKind.AllCodecs);
+
+                foreach (var info in list.GetCodecInfos() ?? [])
+                {
+                    if (info == null || !info.IsEncoder) continue;
+
+                    // IsSoftwareOnly : API 29
+                    if (OperatingSystem.IsAndroidVersionAtLeast(29) && info.IsSoftwareOnly) continue;
+
+                    var capabilities = info.GetCapabilitiesForType(MediaFormat.MimetypeVideoAvc);
+                    var video = capabilities?.VideoCapabilities;
+                    if (video == null || !video.IsSizeSupported(width, height)) continue;
+
+                    var rates = video.GetSupportedFrameRatesFor(width, height);
+                    int maxFps = (rates?.Upper as Java.Lang.Integer)?.IntValue() ?? 0;
+
+                    if (maxFps >= fps) return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Encoder", $"Interrogation des capacités d'encodage impossible : {ex.Message}");
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Journalise ce que le matériel accepte réellement : sans ces informations,
-        /// un écran noir est indiagnosticable (taille d'image, plage de FPS, orientation).
+        /// un écran noir ou un ralenti inexistant sont indiagnosticables.
         /// </summary>
         private void LogCapabilities(CameraCharacteristics characteristics)
         {
@@ -368,10 +564,69 @@ namespace Delay_Cam.Platforms.Android.Camera
                         ? $"{DelayCamSettings.CaptureWidth}x{DelayCamSettings.CaptureHeight} supporté pour YUV_420_888"
                         : $"{DelayCamSettings.CaptureWidth}x{DelayCamSettings.CaptureHeight} NON supporté : " +
                           "la session risque d'échouer (écran noir)");
+
+                LogHighSpeedCapabilities(map);
             }
             catch (Exception ex)
             {
                 AppLog.Warn("Camera", $"Lecture des capacités impossible : {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Récupère les configurations haute cadence (120/240 fps) exposées par le
+        /// capteur : ce sont les seules utilisables dans une session contrainte.
+        /// </summary>
+        private void LogHighSpeedCapabilities(global::Android.Hardware.Camera2.Params.StreamConfigurationMap? map)
+        {
+            _highSpeedConfigs.Clear();
+
+            if (map == null)
+            {
+                AppLog.Warn("Camera", "StreamConfigurationMap indisponible : haute cadence non vérifiable");
+                return;
+            }
+
+            try
+            {
+                if (!OperatingSystem.IsAndroidVersionAtLeast(23))
+                {
+                    AppLog.Warn("Camera", "Haute cadence indisponible avant Android 6 (API 23)");
+                    return;
+                }
+
+                var sizes = map.GetHighSpeedVideoSizes();
+                if (sizes == null || sizes.Length == 0)
+                {
+                    AppLog.Warn("Camera", "Aucune taille haute cadence : 120/240 fps impossible sur cette caméra");
+                    return;
+                }
+
+                foreach (var size in sizes)
+                {
+                    var ranges = map.GetHighSpeedVideoFpsRangesFor(size);
+                    if (ranges == null) continue;
+
+                    foreach (var range in ranges)
+                    {
+                        int lower = (range.Lower as Java.Lang.Integer)?.IntValue() ?? 0;
+                        int upper = (range.Upper as Java.Lang.Integer)?.IntValue() ?? 0;
+                        if (upper <= 0) continue;
+
+                        _highSpeedConfigs.Add((size.Width, size.Height, lower, upper));
+                        AppLog.Info("Camera",
+                            $"Haute cadence : {size.Width}x{size.Height} [{lower}-{upper}] fps");
+                    }
+                }
+
+                if (_highSpeedConfigs.Count == 0)
+                {
+                    AppLog.Warn("Camera", "Tailles haute cadence annoncées mais aucune plage de FPS lisible");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Camera", $"Lecture des capacités haute cadence impossible : {ex.Message}");
             }
         }
 
@@ -429,9 +684,24 @@ namespace Delay_Cam.Platforms.Android.Camera
                 }
                 else
                 {
-                    AppLog.Warn("Camera",
-                        $"Aucune plage AE ne contient {_requestedFps} fps : réglage ignoré " +
-                        "(le flux utilisera la cadence par défaut du matériel)");
+                    // Repli : la plage la plus élevée disponible. Ne PAS laisser la clé
+                    // non renseignée (le matériel retomberait sur ~15 fps).
+                    var fallback = ranges
+                        .OrderByDescending(range => range.Upper)
+                        .ThenByDescending(range => range.Lower)
+                        .FirstOrDefault();
+
+                    if (fallback.Upper > 0)
+                    {
+                        _aeFpsRange = fallback;
+                        AppLog.Warn("Camera",
+                            $"Aucune plage AE ne contient {_requestedFps} fps → repli sur " +
+                            $"[{fallback.Lower}-{fallback.Upper}] (cadence réelle limitée par le matériel)");
+                    }
+                    else
+                    {
+                        AppLog.Warn("Camera", "Aucune plage AE exploitable : réglage FPS ignoré");
+                    }
                 }
             }
             catch (Exception ex)
@@ -473,6 +743,9 @@ namespace Delay_Cam.Platforms.Android.Camera
             try { _imageReader?.Close(); } catch { }
             _imageReader = null;
 
+            try { _probeTexture?.Release(); } catch { }
+            _probeTexture = null;
+
             try { _surface?.Release(); } catch { }
             _surface = null;
 
@@ -500,6 +773,16 @@ namespace Delay_Cam.Platforms.Android.Camera
             AppLog.Info("Camera", $"Caméra libérée ({reason}) — intention de démarrage conservée : {_shouldBeRunning}");
         }
 
+        /// <summary>
+        /// Choisit la caméra en fonction de la cadence demandée.
+        ///
+        /// Sur beaucoup d'appareils (dont le HONOR de test), la caméra frontale
+        /// n'expose **aucune** configuration haute cadence : seules les caméras
+        /// arrière savent produire 120/240 fps. On sélectionne donc :
+        ///  - ≤ 30 fps  → caméra frontale en priorité (usage selfie) ;
+        ///  - > 30 fps  → caméra capable de la cadence demandée (frontale si elle
+        ///                l'expose, sinon arrière).
+        /// </summary>
         private bool SelectCamera(out string cameraId, out CameraCharacteristics characteristics)
         {
             cameraId = string.Empty;
@@ -515,26 +798,61 @@ namespace Delay_Cam.Platforms.Android.Camera
                 return false;
             }
 
-            // Priorité à la caméra frontale (usage « selfie / face caméra »), repli arrière.
+            var candidates = new List<(string Id, CameraCharacteristics Characteristics, bool IsFront, bool SupportsFps)>();
+
             foreach (var id in ids)
             {
                 var candidate = manager.GetCameraCharacteristics(id);
-                var facing = (candidate?.Get(CameraCharacteristics.LensFacing) as Java.Lang.Integer)?.IntValue();
-                if (facing == (int)LensFacing.Front)
-                {
-                    cameraId = id;
-                    characteristics = candidate!;
-                    IsFrontFacing = true;
-                    break;
-                }
+                if (candidate == null) continue;
+
+                var facing = (candidate.Get(CameraCharacteristics.LensFacing) as Java.Lang.Integer)?.IntValue();
+                bool isFront = facing == (int)LensFacing.Front;
+                bool supportsFps = _requestedFps > 30 && SupportsHighSpeed(candidate, _requestedFps);
+
+                candidates.Add((id, candidate, isFront, supportsFps));
+
+                AppLog.Info("Camera",
+                    $"Caméra {id} : {(isFront ? "frontale" : "arrière")}" +
+                    (_requestedFps > 30
+                        ? supportsFps
+                            ? $" — haute cadence {_requestedFps} fps disponible"
+                            : $" — pas de haute cadence à {_requestedFps} fps"
+                        : string.Empty));
             }
 
-            if (string.IsNullOrEmpty(cameraId))
+            if (candidates.Count == 0)
             {
-                cameraId = ids[0];
-                characteristics = manager.GetCameraCharacteristics(cameraId)!;
-                IsFrontFacing = false;
+                Raise("Aucune caméra exploitable");
+                return false;
             }
+
+            var ordered = _requestedFps > 30
+                ? candidates.Where(c => c.SupportsFps).OrderByDescending(c => c.IsFront).ToList()
+                : new List<(string Id, CameraCharacteristics Characteristics, bool IsFront, bool SupportsFps)>();
+
+            if (ordered.Count == 0)
+            {
+                if (_requestedFps > 30)
+                {
+                    AppLog.Warn("Camera",
+                        $"Aucune caméra n'expose {_requestedFps} fps → repli sur la caméra frontale " +
+                        "et cadence normale (≤ 30 fps)");
+                }
+
+                ordered = candidates.OrderByDescending(c => c.IsFront).ToList();
+            }
+            else
+            {
+                AppLog.Info("Camera",
+                    $"Caméra {ordered[0].Id} retenue pour la haute cadence " +
+                    $"({(ordered[0].IsFront ? "frontale" : "arrière")})");
+            }
+
+            var chosen = ordered[0];
+
+            cameraId = chosen.Id;
+            characteristics = chosen.Characteristics;
+            IsFrontFacing = chosen.IsFront;
 
             var orientation = characteristics.Get(CameraCharacteristics.SensorOrientation) as Java.Lang.Integer;
             SensorOrientation = orientation?.IntValue() ?? 90;
@@ -546,6 +864,38 @@ namespace Delay_Cam.Platforms.Android.Camera
                 $"orientation capteur={SensorOrientation}°");
 
             return true;
+        }
+
+        /// <summary>La caméra expose-t-elle une configuration haute cadence couvrant fps ?</summary>
+        private static bool SupportsHighSpeed(CameraCharacteristics characteristics, int fps)
+        {
+            try
+            {
+                if (!OperatingSystem.IsAndroidVersionAtLeast(23)) return false;
+
+                var map = characteristics.Get(CameraCharacteristics.ScalerStreamConfigurationMap)
+                    as global::Android.Hardware.Camera2.Params.StreamConfigurationMap;
+
+                var sizes = map?.GetHighSpeedVideoSizes();
+                if (sizes == null) return false;
+
+                foreach (var size in sizes)
+                {
+                    var ranges = map!.GetHighSpeedVideoFpsRangesFor(size);
+                    if (ranges == null) continue;
+
+                    foreach (var range in ranges)
+                    {
+                        int lower = (range.Lower as Java.Lang.Integer)?.IntValue() ?? 0;
+                        int upper = (range.Upper as Java.Lang.Integer)?.IntValue() ?? 0;
+
+                        if (lower <= fps && upper >= fps) return true;
+                    }
+                }
+            }
+            catch { }
+
+            return false;
         }
 
         private void OnCameraOpened(CameraDevice device)
@@ -610,6 +960,23 @@ namespace Delay_Cam.Platforms.Android.Camera
             {
                 var callback = new SessionCallback(this);
 
+                if (_highSpeed)
+                {
+                    if (!OperatingSystem.IsAndroidVersionAtLeast(23))
+                    {
+                        AppLog.Error("Camera", "Session haute cadence indisponible avant Android 6 (API 23)");
+                        return;
+                    }
+
+                    AppLog.Info("Camera",
+                        $"Création d'une session CONTRAINTE haute cadence ({_captureWidth}x{_captureHeight})");
+
+#pragma warning disable CA1422 // API 30+ : SessionConfiguration(SessionType.HighSpeed), non géré par tous les HAL
+                    device.CreateConstrainedHighSpeedCaptureSession([surface], callback, _cameraHandler);
+#pragma warning restore CA1422
+                    return;
+                }
+
                 if (global::Android.OS.Build.VERSION.SdkInt >= global::Android.OS.BuildVersionCodes.R)
                 {
 #pragma warning disable CA1416
@@ -668,6 +1035,12 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             try
             {
+                if (_highSpeed)
+                {
+                    StartHighSpeedRepeating(device, session, surface);
+                    return;
+                }
+
                 var request = device.CreateCaptureRequest(CameraTemplate.Preview);
                 if (request == null)
                 {
@@ -697,6 +1070,87 @@ namespace Delay_Cam.Platforms.Android.Camera
                 AppLog.Error("Camera", "Échec de la capture continue", ex);
                 Raise($"Erreur capture continue : {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Lance le flux haute cadence. Une session contrainte exige :
+        /// - un template RECORD ;
+        /// - une plage AE correspondant exactement à une plage haute cadence ;
+        /// - la stabilisation vidéo désactivée ;
+        /// - un envoi par <c>setRepeatingBurst</c> (jamais setRepeatingRequest).
+        /// </summary>
+        private void StartHighSpeedRepeating(CameraDevice device, CameraCaptureSession session, AndroidSurface surface)
+        {
+            try
+            {
+                if (session is not CameraConstrainedHighSpeedCaptureSession highSpeedSession)
+                {
+                    AppLog.Error("Camera", "La session n'est pas une session contrainte : haute cadence impossible");
+                    Raise("Session haute cadence indisponible");
+                    return;
+                }
+
+                var request = device.CreateCaptureRequest(CameraTemplate.Record);
+                if (request == null)
+                {
+                    AppLog.Error("Camera", "CreateCaptureRequest(RECORD) a renvoyé null");
+                    return;
+                }
+
+                request.AddTarget(surface);
+
+                (int Lower, int Upper) range = _highSpeedFpsRange ?? (_requestedFps, _requestedFps);
+
+                request.Set(
+                    CaptureRequest.ControlAeTargetFpsRange!,
+                    new global::Android.Util.Range(
+                        Java.Lang.Integer.ValueOf(range.Lower),
+                        Java.Lang.Integer.ValueOf(range.Upper)));
+
+                request.Set(
+                    CaptureRequest.ControlVideoStabilizationMode!,
+                    Java.Lang.Integer.ValueOf((int)ControlVideoStabilizationMode.Off));
+
+#pragma warning disable CA1416 // API 23 : garanti par la session contrainte
+                var burst = highSpeedSession.CreateHighSpeedRequestList(request.Build()!);
+#pragma warning restore CA1416
+
+                highSpeedSession.SetRepeatingBurst(burst, null, _cameraHandler);
+
+                AppLog.Info("Camera",
+                    $"Capture HAUTE CADENCE démarrée : {_captureWidth}x{_captureHeight}, " +
+                    $"AE [{range.Lower}-{range.Upper}], {burst?.Count ?? 0} requête(s) par rafale");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Camera", "Échec du démarrage de la capture haute cadence", ex);
+                OnHighSpeedUnsupported(ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Le HAL refuse la session contrainte (fréquent : implémentations constructeur
+        /// qui exigent leur propre chemin « slow motion »). On repasse en mode normal
+        /// une seule fois pour ne pas boucler sur des redémarrages.
+        /// </summary>
+        private void OnHighSpeedUnsupported(string reason)
+        {
+            if (_highSpeedUnsupported) return;
+
+            _highSpeedUnsupported = true;
+
+            AppLog.Error("Camera",
+                $"120/240 fps indisponible sur cet appareil ({reason}) → capture en mode normal. " +
+                "Le ralenti temps réel n'est pas accessible via Camera2 sur ce modèle.");
+
+            Raise("120/240 fps indisponible sur cet appareil");
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                if (!_shouldBeRunning) return;
+                StopCore("haute cadence refusée");
+                StartCore();
+            });
         }
 
         private void TrackCaptureRate(long timestampNs)
@@ -795,13 +1249,18 @@ namespace Delay_Cam.Platforms.Android.Camera
                     }
                 }
 
-                // 2) Enregistrement : frame pleine résolution, uniquement si un buffer est libre.
+                // 2) Enregistrement : frame à la taille d'encodage choisie, seulement si
+                //    un buffer du pool est libre (sinon on compte la frame comme perdue).
                 var encoder = _encoder;
                 if (encoder != null && encoder.IsRunning)
                 {
                     if (encoder.TryRentBuffer(out var buffer) && buffer != null)
                     {
-                        if (YuvFrameCopy.CopyToI420(image, buffer, _rowScratch))
+                        bool copied = _encodeWidth == _captureWidth && _encodeHeight == _captureHeight
+                            ? YuvFrameCopy.CopyToI420(image, buffer, _rowScratch)
+                            : YuvFrameCopy.DownscaleToI420(image, _encodeWidth, _encodeHeight, buffer, _rowScratch);
+
+                        if (copied)
                         {
                             encoder.Submit(buffer, timestampNs);
                             Stats.Encoded();
@@ -841,13 +1300,23 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             StopRecordingInternal();
 
-            // Cadence de lecture du fichier : 30 fps max → ralenti si la capture est plus rapide.
+            // Cadence de lecture du fichier : 30 fps → le facteur de ralenti vaut
+            // cadence de capture réelle / 30 (240 fps → 8× plus lent).
             int playbackFps = Math.Min(30, _requestedFps);
+
+            var (encodeWidth, encodeHeight) = ChooseEncodeSize();
+            _encodeWidth = encodeWidth;
+            _encodeHeight = encodeHeight;
+
+            AppLog.Info("Encoder",
+                $"Enregistrement : capture {_captureWidth}x{_captureHeight} @ {_requestedFps} fps " +
+                $"({(_highSpeed ? "haute cadence" : "normale")}) → encodage {encodeWidth}x{encodeHeight} " +
+                $"à {playbackFps} fps (ralenti ×{Math.Max(1.0, _requestedFps / (double)playbackFps):0.#})");
 
             var encoder = new VideoEncoder(
                 _context,
-                DelayCamSettings.CaptureWidth,
-                DelayCamSettings.CaptureHeight,
+                encodeWidth,
+                encodeHeight,
                 _requestedFps,
                 playbackFps,
                 SensorOrientation);
@@ -906,6 +1375,22 @@ namespace Delay_Cam.Platforms.Android.Camera
             {
                 if (reader != null) engine.OnImageAvailable(reader);
             }
+        }
+
+        /// <summary>Sonde : compte les frames reçues par la SurfaceTexture en haute cadence.</summary>
+        private void OnProbeFrame()
+        {
+            Interlocked.Increment(ref _probeFrames);
+            Interlocked.Exchange(
+                ref _lastFrameAtNs,
+                global::Android.OS.SystemClock.ElapsedRealtimeNanos());
+        }
+
+        private sealed class ProbeListener(CameraEngine engine)
+            : Java.Lang.Object, global::Android.Graphics.SurfaceTexture.IOnFrameAvailableListener
+        {
+            public void OnFrameAvailable(global::Android.Graphics.SurfaceTexture? surfaceTexture)
+                => engine.OnProbeFrame();
         }
 
         private sealed class DeviceCallback(CameraEngine engine) : CameraDevice.StateCallback

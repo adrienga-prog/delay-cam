@@ -35,6 +35,58 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.4.0-alpha.1] - 2026-12-18
+
+Haute cadence 120/240 fps : capacités matérielles réelles, sélection de caméra,
+session contrainte — et blocage constructeur documenté.
+
+### Constat matériel mesuré (HONOR VKJ-NX9, Android 17 / API 37)
+| Caméra | Face | Niveau | Haute cadence |
+|---|---|---|---|
+| 0 | arrière | FULL | 1280×720 et 1920×1080 : [30-120] [60-120] [120-120] [30-240] [60-240] [240-240] |
+| 1 | **frontale** (utilisée jusqu'ici) | FULL | **aucune** |
+| 2 | arrière | FULL | aucune |
+| 3 | arrière | FULL | haute cadence disponible |
+
+Conclusion : **120/240 fps est physiquement possible sur les caméras arrière**, pas
+sur la frontale. Le chemin Camera2 standard reste néanmoins refusé par le HAL de ce
+modèle (voir « Bloquant »).
+
+### Ajouté
+- Détection + journalisation des configurations haute cadence par caméra
+  (`getHighSpeedVideoSizes` / `getHighSpeedVideoFpsRangesFor`).
+- **Sélection de caméra selon la cadence** : frontale en priorité à ≤ 30 fps, sinon
+  caméra capable de la cadence demandée (donc arrière sur ce téléphone).
+- Session contrainte (`createConstrainedHighSpeedCaptureSession`) + rafale
+  (`createHighSpeedRequestList` / `setRepeatingBurst`), template RECORD,
+  stabilisation vidéo désactivée.
+- Interrogation des capacités de l'encodeur H.264 (`MediaCodecList` +
+  `VideoCapabilities.GetSupportedFrameRatesFor`) pour choisir une taille d'encodage
+  tenant la cadence (repli 1×, 2×, puis 640×360).
+- Chemin de copie YUV en bloc (ligne par ligne) — indispensable à 240 fps.
+- Repli de la plage AE sur la plage maximale quand la cadence demandée n'existe pas
+  (auparavant la clé restait vide → le matériel tombait à ~15 fps).
+
+### Bloquant constaté (limitation constructeur)
+- Session contrainte + `ImageReader` YUV_420_888 → **0 frame** (format non accepté).
+- Session contrainte + `SurfaceTexture` → session acceptée, puis :
+  ```
+  CameraConstrainedHighSpeedCaptureSessionImpl: supportBatchmodeScene is invalid.
+  CameraConstrainedHighSpeedCaptureSessionImpl: Request list size is: 0 … FpsRange is: [240, 240]
+  IllegalArgumentException: High speed request list must not be empty
+  ```
+  Le HAL HONOR refuse la construction de la rafale : 120/240 fps **non exploitables**
+  via Camera2 sur cet appareil.
+- Repli automatique en mode normal (une seule fois, pas de boucle de redémarrage)
+  avec message explicite dans l'UI et le journal.
+
+### Pistes non implémentées
+- Surface `MediaCodec.createInputSurface()` dans la session contrainte (certains HAL
+  n'acceptent que les surfaces d'encodage, jamais les SurfaceTexture).
+- Chemin constructeur « superbuffer » / profil caméscope haute vitesse
+  (`CamcorderProfile`), qui est celui utilisé par l'application photo native.
+- Vérifier 60 fps en mode normal sur la caméra arrière (plages AE à contrôler).
+
 ## [0.3.3-alpha.1] - 2026-12-18
 
 Caméra qui ne repartait pas après un passage en arrière-plan.

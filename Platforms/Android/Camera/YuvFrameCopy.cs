@@ -160,6 +160,23 @@ namespace Delay_Cam.Platforms.Android.Camera
             int limit = buffer.Limit();
             int write = destinationOffset;
 
+            // Chemin rapide (aucune réduction, plan contigu) : copie en bloc ligne par
+            // ligne. Indispensable en haute cadence : la boucle octet par octet coûterait
+            // plusieurs millisecondes par frame à 240 fps.
+            if (factorX == 1 && factorY == 1 && pixelStride == 1)
+            {
+                for (int row = 0; row < dstHeight; row++)
+                {
+                    int position = row * rowStride;
+                    if (position < 0 || position + dstWidth > limit) return false;
+
+                    buffer.Position(position);
+                    buffer.Get(destination, destinationOffset + (row * dstWidth), dstWidth);
+                }
+
+                return true;
+            }
+
             for (int row = 0; row < dstHeight; row++)
             {
                 int position = (row * factorY) * rowStride;
