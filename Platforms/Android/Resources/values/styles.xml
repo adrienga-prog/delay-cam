@@ -1,9 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<style name="MainTheme" parent="Theme.MaterialComponents.DayNight">
+	<!--
+		Maui.MainTheme est le thème réellement appliqué après l'écran de démarrage
+		(celui de Maui.SplashTheme). C'est donc ICI qu'il faut définir les couleurs des
+		barres système pour qu'elles s'appliquent à toutes les versions d'Android.
+
+		- navigationBarColor / statusBarColor : bleu de l'application (#455A64) ;
+		- windowLightNavigationBar / windowLightStatusBar à false : icônes blanches ;
+		- enforceNavigationBarContrast à false : sans cela, Android ajoute un voile gris
+		  par-dessus la couleur demandée (observé : #999999 au lieu du bleu).
+	-->
+	<style name="Maui.MainTheme" parent="Maui.MainTheme.Base">
 		<item name="android:navigationBarColor">#455A64</item>
+		<item name="android:statusBarColor">#455A64</item>
 		<item name="android:windowLightNavigationBar">false</item>
 		<item name="android:windowLightStatusBar">false</item>
 		<item name="android:enforceNavigationBarContrast">false</item>
+		<item name="android:enforceStatusBarContrast">false</item>
+	</style>
+
+	<style name="MainTheme" parent="Theme.MaterialComponents.DayNight">
+		<item name="android:navigationBarColor">#455A64</item>
+		<item name="android:statusBarColor">#455A64</item>
+		<item name="android:windowLightNavigationBar">false</item>
+		<item name="android:windowLightStatusBar">false</item>
+		<item name="android:enforceNavigationBarContrast">false</item>
+		<item name="android:enforceStatusBarContrast">false</item>
 	</style>
 </resources>

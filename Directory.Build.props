@@ -21,7 +21,7 @@
     <PropertyGroup>
         <AppVersionMajor>0</AppVersionMajor>
         <AppVersionMinor>7</AppVersionMinor>
-        <AppVersionPatch>1</AppVersionPatch>
+        <AppVersionPatch>2</AppVersionPatch>
         <AppVersionStage>alpha</AppVersionStage>
         <AppVersionStageNumber>1</AppVersionStageNumber>
 

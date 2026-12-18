@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:controls="clr-namespace:Delay_Cam.Controls"
              x:Class="Delay_Cam.Views.CameraPage"
+             BackgroundColor="#455A64"
              Title="Delay Cam">
 
     <Grid RowDefinitions="*,Auto">

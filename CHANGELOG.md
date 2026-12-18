@@ -35,6 +35,24 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.7.2-alpha.1] - 2026-12-18
+
+### Corrigé — barres système à la couleur de l'application
+- **Barre de navigation Android** (et barre d'état) en **bleu #455A64**, icônes blanches.
+  Deux causes empêchaient la couleur du thème de s'appliquer :
+  1. le thème défini dans `values/styles.xml` s'appelait `MainTheme` alors que MAUI
+     applique **`Maui.MainTheme`** après l'écran de démarrage → les couleurs n'étaient
+     jamais prises en compte (sauf sur Android 15+ via `values-v35`) ;
+  2. Android 15/16 ajoute un **voile de contraste** (~40 % de noir) par-dessus la
+     couleur demandée (`#999999` mesuré au lieu du bleu), voire un assombrissement en
+     affichage edge-to-edge.
+- Corrections : `Maui.MainTheme` défini dans `values/styles.xml` (`navigationBarColor`,
+  `statusBarColor`, `windowLightNavigationBar=false`, `enforceNavigationBarContrast=false`),
+  couleurs posées aussi à l'exécution (`Window.SetNavigationBarColor`), et appel par
+  réflexion Java de `setNavigationBarContrastEnforced(false)` (absent du binding .NET).
+- Vérifié par mesure de pixels sur l'appareil : barre de navigation **#495963** (le bleu
+  de l'app tel que capturé) au lieu de `#999999`.
+
 ## [0.7.1-alpha.1] - 2026-12-18
 
 ### Modifié — états des deux boutons principaux
