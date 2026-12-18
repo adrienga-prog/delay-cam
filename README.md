@@ -127,6 +127,75 @@ Remarques :
 - Le point d'arrêt doit être posé dans du code C# exécuté après le lancement
   (les points posés dans `MauiProgram.CreateMauiApp` sont atteints très tôt).
 
+## Hot Reload (itérer sur l'UI sans redéployer)
+
+Objectif : modifier l'apparence **pendant que l'app tourne sur le téléphone**, sans
+rebuild ni réinstallation (≈ 1 s au lieu de ≈ 40 s).
+
+### Configuration (déjà en place)
+
+| Élément | Valeur | Pourquoi |
+|---|---|---|
+| `Delay Cam.csproj` | `MauiXamlInflator=Runtime` **en Debug** | seul inflateur qui permet de réinjecter le XAML à chaud (`XamlC` l'interdit). En Release, `SourceGen` est conservé (XAML compilé en C#). |
+| `.vscode/settings.json` | `dotnet.debug.hotReloadXAML: true` | Hot Reload XAML dans VS Code |
+| `.vscode/settings.json` | `csharp.experimental.debug.hotReload: true` | Hot Reload C# (désactivé par défaut dans l'extension C#) |
+| tous les `.cs` | **UTF-8 avec BOM** | sans BOM, le Hot Reload échoue *silencieusement* |
+
+Contraintes : configuration **Debug** + **débogueur attaché**. Rien ne fonctionne
+hors session de debug.
+
+### Utilisation dans VS Code
+
+1. **F5** (comme d'habitude), attendre l'attachement.
+2. Modifier `Views/CameraPage.xaml` (couleur, marge, texte, taille, propriété…)
+   puis **enregistrer** (`Ctrl+S`) → l'app se met à jour immédiatement.
+3. Pour du **C#** (`CameraPage.xaml.cs`) : enregistrer, puis cliquer sur l'icône
+   **🔥** de la barre d'outils de débogage (« Exécuter le rechargement à chaud »).
+4. Suivi : commande **`Hot Reload: Afficher la sortie Rechargement à chaud`**.
+
+### Utilisation dans Visual Studio
+
+XAML Hot Reload est actif par défaut : F5, puis modifier le XAML — la mise à jour
+se fait **à la frappe**. Utile aussi :
+
+- *Déboguer > Options > XAML Hot Reload* → cocher « appliquer à l'enregistrement ».
+- **Alt+F10** = rechargement complet de la page (quand une couleur ou une ressource
+  ne se met pas à jour).
+- *Déboguer > Fenêtres > Arbre visuel en direct* / *Explorateur de propriétés en
+  direct* : inspection et modification en direct des contrôles.
+
+### Ce qui ne passe pas à chaud (relancer F5)
+
+- Ajouter un **fichier** ou un **paquet NuGet**.
+- Ajouter un **gestionnaire d'événements** C# et le référencer dans le XAML avant
+  que le code ne soit rechargé ; idem pour un nouvel `x:Name` utilisé en code.
+- Remplacer la **racine** d'une page ou changer sa structure profonde (essayer
+  Alt+F10, sinon F5).
+- Modifier un `ResourceDictionary` recharge **toutes** les pages (état d'UI perdu).
+
+### Spécifique à cette application (caméra)
+
+- Un Hot Reload de XAML **ne recrée pas** le handler natif : l'aperçu continue de
+  tourner. En revanche un rechargement complet de page (Alt+F10) ou une
+  modification de `CameraPage.xaml.cs` reconstruit la page → la caméra est
+  réouverte (`StartRequested`) : un **écran noir de ~200 ms** est normal.
+- Ne pas poser de point d'arrêt dans le thread de capture (`PreviewThread`,
+  `OnImageAvailable`) en testant le Hot Reload : le flux se fige et le HAL peut
+  considérer la session comme bloquée.
+- L'anneau de délai (≈ 150 Mo, ≈ 15 s) **n'est pas vidé** par un Hot Reload : si
+  l'aperçu montre une image du passé, c'est le buffer de délai, pas un bug.
+
+### Si rien ne se passe
+
+1. L'app tourne bien en **Debug** avec le débogueur **attaché**.
+2. Fichier **enregistré** ; `.cs` en **UTF-8 avec BOM**.
+3. Panneau de sortie Hot Reload / *Liste d'erreurs* : une erreur `XHR…` bloque
+   l'application des changements tant qu'elle existe.
+4. Diagnostic verbeux : `$env:HOTRELOAD_XAML_LOG_MESSAGES = "1"` avant le lancement,
+   et `$env:Microsoft_CodeAnalysis_EditAndContinue_LogDir = "$env:TEMP\HotReloadLog"`
+   pour le C#.
+
+
 ## Cadences d'enregistrement (30 / 60 / 120 / 240 fps)
 
 Deux mécanismes distincts, à ne pas confondre :

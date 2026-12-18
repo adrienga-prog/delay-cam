@@ -1,4 +1,4 @@
-using Android.Media;
+﻿using Android.Media;
 using Delay_Cam.Services;
 using JavaFile = Java.IO.File;
 

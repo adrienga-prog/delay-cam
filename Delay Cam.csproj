@@ -27,8 +27,22 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
 
-        <!-- Enable XAML source generation for faster build times -->
-        <MauiXamlInflator>SourceGen</MauiXamlInflator>
+        <!--
+            XAML Hot Reload (voir README § Hot Reload) :
+              - Debug   -> "Runtime"   : le XAML est interprété à l'exécution. C'est la
+                                         seule configuration où le Hot Reload XAML et
+                                         l'Inspecteur d'arbre visuel fonctionnent.
+              - Release -> "SourceGen": le XAML est compilé en C# au build (perf + build
+                                         plus rapide), aucun impact sur le Hot Reload.
+            NE JAMAIS mettre "XamlC" en Debug : ce mode empêche le Hot Reload XAML.
+            (Mettre Runtime explicitement provoque un message MSBuild informatif en
+            Debug — c'est attendu, le défaut MAUI pour Debug est justement Runtime.)
+        -->
+        <MauiXamlInflator Condition="'$(Configuration)' == 'Debug'">Runtime</MauiXamlInflator>
+        <MauiXamlInflator Condition="'$(Configuration)' != 'Debug'">SourceGen</MauiXamlInflator>
+        <!-- MAUI1001 : « Runtime nuit aux perf, préférez SourceGen » — attendu et voulu
+             en Debug (c'est le prix du Hot Reload), donc on masque le message. -->
+        <NoWarn Condition="'$(Configuration)' == 'Debug'">$(NoWarn);MAUI1001</NoWarn>
 
         <!-- Display name -->
         <ApplicationTitle>Delay Cam</ApplicationTitle>

@@ -11,6 +11,18 @@
     // configuration de build active au lieu de celle déclarée dans launch.json.
     "maui.configuration.useLaunchJsonConfigurations": true,
 
+    // ---------------------------------------------------------------------
+    // Hot Reload (voir README § Hot Reload)
+    //   - XAML  : actif pendant une session F5 (Debug). Modifier un .xaml,
+    //             enregistrer, l'app se met à jour sans redéploiement.
+    //   - C#    : expérimental, désactivé par défaut dans l'extension C# ;
+    //             on l'active ici. Application des changements au clic sur
+    //             l'icône 🔥 de la barre de debug (ou à l'enregistrement).
+    // ---------------------------------------------------------------------
+    "dotnet.debug.hotReloadXAML": true,
+    "csharp.experimental.debug.hotReload": true,
+    "csharp.debug.hotReloadOnSave": true,
+
     // Le projet est dans OneDrive : on exclut les sorties de build de l'indexation
     // et de la surveillance de fichiers (perf + évite des verrous de fichiers).
     "files.watcherExclude": {

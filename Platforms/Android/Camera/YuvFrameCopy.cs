@@ -1,4 +1,4 @@
-using AndroidImage = Android.Media.Image;
+﻿using AndroidImage = Android.Media.Image;
 
 namespace Delay_Cam.Platforms.Android.Camera
 {

@@ -1,4 +1,4 @@
-using Delay_Cam.Services;
+﻿using Delay_Cam.Services;
 using Microsoft.Maui.Handlers;
 
 #if ANDROID

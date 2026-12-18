@@ -1,4 +1,4 @@
-using Android.Opengl;
+﻿using Android.Opengl;
 using Delay_Cam.Services;
 using IGL10 = Javax.Microedition.Khronos.Opengles.IGL10;
 using EGLConfig = Javax.Microedition.Khronos.Egl.EGLConfig;

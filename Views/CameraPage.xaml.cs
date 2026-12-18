@@ -1,4 +1,4 @@
-using Delay_Cam.Services;
+﻿using Delay_Cam.Services;
 
 #if ANDROID
 using AndroidX.Core.View;
@@ -151,6 +151,12 @@ namespace Delay_Cam.Views
         private void OnCameraPreviewReady(object? sender, EventArgs e)
         {
             _previewReadyTcs?.TrySetResult(true);
+
+            // Le statut transitoire « … en cours d'ouverture » doit disparaître une fois
+            // le flux actif, sinon il reste affiché indéfiniment par-dessus l'aperçu.
+            // Le moteur réémet cet événement à chaque (ré)ouverture, y compris après
+            // une bascule de caméra.
+            UpdateStatus(string.Empty);
         }
 
         /// <summary>Bascule frontale ↔ dorsale (le pipeline est recréé côté moteur).</summary>

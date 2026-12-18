@@ -1,4 +1,4 @@
-namespace Delay_Cam.Platforms.Android.Camera
+﻿namespace Delay_Cam.Platforms.Android.Camera
 {
     /// <summary>
     /// Buffer circulaire de frames I420 packées, à capacité fixe et mémoire préallouée.

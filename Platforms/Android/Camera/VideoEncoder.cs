@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Android.Media;
 using Android.Provider;
 using Delay_Cam.Services;

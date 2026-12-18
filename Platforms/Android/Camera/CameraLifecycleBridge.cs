@@ -1,4 +1,4 @@
-using Delay_Cam.Services;
+﻿using Delay_Cam.Services;
 
 namespace Delay_Cam.Platforms.Android.Camera
 {

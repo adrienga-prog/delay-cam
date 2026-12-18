@@ -1,4 +1,4 @@
-namespace Delay_Cam.Services
+﻿namespace Delay_Cam.Services
 {
     /// <summary>
     /// Constantes du pipeline image (aperçu différé + enregistrement).

@@ -1,4 +1,4 @@
-using Android.Hardware.Camera2;
+﻿using Android.Hardware.Camera2;
 using Android.Media;
 using Delay_Cam.Services;
 using AndroidBuild = Android.OS.Build;

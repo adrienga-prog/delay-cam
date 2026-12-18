@@ -35,6 +35,31 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.4.4-alpha.1] - 2026-12-18
+
+Outillage : itérer sur l'interface **pendant que l'app tourne**, sans redéploiement.
+
+### Ajouté
+- **Hot Reload XAML et C#** opérationnel sur l'appareil, dans VS Code comme dans
+  Visual Studio :
+  - `MauiXamlInflator` devient conditionnel (`Delay Cam.csproj`) : `Runtime` en
+    Debug (seul mode où le XAML peut être réinjecté à chaud — `XamlC` l'interdit),
+    `SourceGen` conservé en Release.
+  - `.vscode/settings.json` : `dotnet.debug.hotReloadXAML`,
+    `csharp.experimental.debug.hotReload` (désactivé par défaut dans l'extension
+    C#) et `csharp.debug.hotReloadOnSave` activés.
+- **README § Hot Reload** : procédure pas à pas (VS Code, Visual Studio), ce qui ne
+  passe pas à chaud, et les pièges propres à une app caméra (handler natif,
+  points d'arrêt dans le thread de capture, anneau de délai non vidé).
+
+### Corrigé
+- Les 16 fichiers `.cs` sont désormais en **UTF-8 avec BOM**. Sans BOM, le Hot
+  Reload XAML échoue sans le moindre message d'erreur.
+- Le libellé transitoire « Caméra frontale/arrière en cours d'ouverture (N fps) »
+  restait affiché **en permanence** par-dessus l'aperçu une fois le flux démarré.
+  Il est maintenant effacé à la réception de `PreviewReady` (donc aussi après une
+  bascule de caméra).
+
 ## [0.4.3-alpha.1] - 2026-12-18
 
 Enregistrement enfin exploitable + percée sur la haute cadence.

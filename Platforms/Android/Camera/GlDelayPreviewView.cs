@@ -1,4 +1,4 @@
-using Android.Opengl;
+﻿using Android.Opengl;
 using Delay_Cam.Services;
 using Javax.Microedition.Khronos.Egl;
 using Javax.Microedition.Khronos.Opengles;

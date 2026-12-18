@@ -1,4 +1,4 @@
-namespace Delay_Cam.Services
+﻿namespace Delay_Cam.Services
 {
     /// <summary>
     /// Façade historique utilisée par les vues. Toute la mécanique (asynchrone,
