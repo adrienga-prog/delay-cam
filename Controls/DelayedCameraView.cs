@@ -38,6 +38,12 @@ namespace Delay_Cam.Controls
         bool StartRecording();
 
         Task<string?> StopRecordingAsync();
+
+        /// <summary>Cadence maximale réellement tenue par la caméra active (0 = inconnue).</summary>
+        int MaxSupportedFps { get; }
+
+        /// <summary>Impose la correction d'orientation de l'aperçu (0/90/180/270).</summary>
+        void SetPreviewRotation(int degrees);
     }
 
     public class DelayedCameraView : View
@@ -82,6 +88,18 @@ namespace Delay_Cam.Controls
         internal void NotifyStatusChanged(string status) => StatusChanged?.Invoke(this, status);
 
         internal void NotifyPreviewReady() => PreviewReady?.Invoke(this, EventArgs.Empty);
+
+        /// <summary>Cadence maximale réellement tenue par la caméra active (0 = inconnue).</summary>
+        public int MaxSupportedFps => NativeHandler?.MaxSupportedFps ?? 0;
+
+        /// <summary>Émis quand les capacités de la caméra active ont été (re)lues.</summary>
+        public event EventHandler? CameraCapabilitiesChanged;
+
+        internal void NotifyCameraCapabilitiesChanged() =>
+            CameraCapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+
+        /// <summary>Impose la correction d'orientation de l'aperçu (0/90/180/270).</summary>
+        public void SetPreviewRotation(int degrees) => NativeHandler?.SetPreviewRotation(degrees);
 
         /// <summary>Handler natif, quel que soit la plateforme (voir IDelayedCameraHandler).</summary>
         private IDelayedCameraHandler? NativeHandler => Handler as IDelayedCameraHandler;
@@ -150,6 +168,8 @@ namespace Delay_Cam.Controls
 
         public bool IsEngineRecording => _engine?.IsRecording == true;
 
+        public int MaxSupportedFps => _engine?.MaxSupportedFps ?? 0;
+
         protected override GlDelayPreviewView CreatePlatformView() => new(Context);
 
         protected override void ConnectHandler(GlDelayPreviewView platformView)
@@ -177,6 +197,7 @@ namespace Delay_Cam.Controls
             _engine.StatusChanged += OnEngineStatusChanged;
             _engine.PreviewReady += OnEnginePreviewReady;
             _engine.CameraChanged += OnEngineCameraChanged;
+            _engine.CapabilitiesChanged += OnEngineCapabilitiesChanged;
 
             CameraLifecycleBridge.Attach(_engine);
 
@@ -199,6 +220,11 @@ namespace Delay_Cam.Controls
             MainThread.BeginInvokeOnMainThread(UpdatePreviewOrientation);
         }
 
+        private void OnEngineCapabilitiesChanged(object? sender, EventArgs e)
+        {
+            MainThread.BeginInvokeOnMainThread(() => VirtualView?.NotifyCameraCapabilitiesChanged());
+        }
+
         protected override void DisconnectHandler(GlDelayPreviewView platformView)
         {
             platformView.Engine = null;
@@ -209,6 +235,7 @@ namespace Delay_Cam.Controls
                 _engine.StatusChanged -= OnEngineStatusChanged;
                 _engine.PreviewReady -= OnEnginePreviewReady;
                 _engine.CameraChanged -= OnEngineCameraChanged;
+                _engine.CapabilitiesChanged -= OnEngineCapabilitiesChanged;
                 _engine.Dispose();
                 _engine = null;
             }
@@ -252,6 +279,12 @@ namespace Delay_Cam.Controls
         {
             AppLog.Info("Pipeline", "Rotation de l'aperçu demandée depuis l'UI");
             _engine?.RotatePreview();
+        }
+
+        public void SetPreviewRotation(int degrees)
+        {
+            AppLog.Info("Pipeline", $"Rotation de l'aperçu fixée à {degrees}° depuis l'UI");
+            _engine?.SetPreviewRotation(degrees);
         }
 
         public void StopPreview() => _engine?.Stop();
@@ -304,6 +337,12 @@ namespace Delay_Cam.Controls
 
         // Implémentation neutre : le pipeline caméra n'existe pas (encore) sur iOS.
         public bool IsEngineRunning => false;
+
+        public int MaxSupportedFps => 0;
+
+        public void SetPreviewRotation(int degrees)
+        {
+        }
 
         public bool IsEngineRecording => false;
 
@@ -391,6 +430,12 @@ namespace Delay_Cam.Controls
         // Implémentation neutre : maquette d'interface, aucun pipeline caméra.
         public bool IsEngineRunning => false;
 
+        public int MaxSupportedFps => 0;
+
+        public void SetPreviewRotation(int degrees)
+        {
+        }
+
         public bool IsEngineRecording => false;
 
         public void StartPreview()
@@ -428,6 +473,12 @@ namespace Delay_Cam.Controls
 
         // Plateforme non prise en charge : implémentation neutre.
         public bool IsEngineRunning => false;
+
+        public int MaxSupportedFps => 0;
+
+        public void SetPreviewRotation(int degrees)
+        {
+        }
 
         public bool IsEngineRecording => false;
 

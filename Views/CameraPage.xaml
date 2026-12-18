@@ -40,6 +40,27 @@
                   VerticalOptions="Center" />
         </Border>
 
+        <!-- Avertissement : cadence demandée non tenue par ce capteur -->
+        <Border x:Name="FpsWarningOverlay"
+                Grid.Row="0"
+                ZIndex="7"
+                IsVisible="False"
+                HorizontalOptions="Center"
+                VerticalOptions="End"
+                Margin="12,0,12,16"
+                Padding="12,7"
+                StrokeThickness="0"
+                BackgroundColor="#DDB71C1C">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="14" />
+            </Border.StrokeShape>
+            <Label x:Name="FpsWarningLabel"
+                   Text=""
+                   FontSize="12"
+                   TextColor="White"
+                   HorizontalTextAlignment="Center" />
+        </Border>
+
         <!-- Overlay démarrage application -->
         <Grid x:Name="StartupOverlay"
               Grid.Row="0"

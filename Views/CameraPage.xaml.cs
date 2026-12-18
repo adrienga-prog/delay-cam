@@ -43,6 +43,7 @@ namespace Delay_Cam.Views
 
             // StatusChanged est déjà relié depuis le XAML ; PreviewReady ne l'est pas.
             CameraView.PreviewReady += OnCameraPreviewReady;
+            CameraView.CameraCapabilitiesChanged += OnCameraCapabilitiesChanged;
 
             ApplyMaxDelay();
         }
@@ -159,6 +160,34 @@ namespace Delay_Cam.Views
             UpdateStatus(string.Empty);
         }
 
+        private void OnCameraCapabilitiesChanged(object? sender, EventArgs e) => UpdateFpsWarning();
+
+        /// <summary>
+        /// Affiche (ou masque) l'avertissement « cadence non prise en charge ».
+        ///
+        /// La cadence maximale dépend du capteur : sur le HONOR VKJ-NX9, la dorsale
+        /// annonce 240 fps en haute cadence alors que la frontale plafonne à 30 fps.
+        /// Sans ce message, sélectionner 240 fps en frontale laisserait croire que la
+        /// cadence est appliquée.
+        /// </summary>
+        private void UpdateFpsWarning()
+        {
+            int max = CameraView.MaxSupportedFps;
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                bool unsupported = max > 0 && _selectedFps > max;
+
+                if (unsupported)
+                {
+                    FpsWarningLabel.Text =
+                        $"{_selectedFps} fps non pris en charge : cette caméra plafonne à {max} fps";
+                }
+
+                FpsWarningOverlay.IsVisible = unsupported;
+            });
+        }
+
         /// <summary>Bascule frontale ↔ dorsale (le pipeline est recréé côté moteur).</summary>
         private void OnSwitchCameraClicked(object? sender, TappedEventArgs e)
         {
@@ -175,19 +204,40 @@ namespace Delay_Cam.Views
             const string showAction = "Afficher les dernières lignes";
             const string copyAction = "Copier les logs";
             const string shareAction = "Partager le fichier de log";
-            const string rotateAction = "Rotation de l'aperçu (+90°)";
+            const string rotate0 = "Rotation aperçu : 0°";
+            const string rotate90 = "Rotation aperçu : 90°";
+            const string rotate180 = "Rotation aperçu : 180°";
+            const string rotate270 = "Rotation aperçu : 270°";
             const string infoAction = "Infos version";
 
             string choice = await DisplayActionSheetAsync(
-                "Diagnostic", "Annuler", null, rotateAction, showAction, copyAction, shareAction, infoAction);
+                "Diagnostic", "Annuler", null,
+                rotate0, rotate90, rotate180, rotate270, showAction, copyAction, shareAction, infoAction);
 
             try
             {
                 switch (choice)
                 {
-                    case rotateAction:
-                        CameraView.RotatePreview();
-                        UpdateStatus("Rotation de l'aperçu ajustée", autoClear: true);
+                    // Valeur explicite plutôt qu'un « +90° » cumulatif : impossible de se
+                    // perdre, et le choix est mémorisé entre deux lancements.
+                    case rotate0:
+                        CameraView.SetPreviewRotation(0);
+                        UpdateStatus("Rotation aperçu : 0°", autoClear: true);
+                        break;
+
+                    case rotate90:
+                        CameraView.SetPreviewRotation(90);
+                        UpdateStatus("Rotation aperçu : 90°", autoClear: true);
+                        break;
+
+                    case rotate180:
+                        CameraView.SetPreviewRotation(180);
+                        UpdateStatus("Rotation aperçu : 180°", autoClear: true);
+                        break;
+
+                    case rotate270:
+                        CameraView.SetPreviewRotation(270);
+                        UpdateStatus("Rotation aperçu : 270°", autoClear: true);
                         break;
 
                     case showAction:
@@ -486,6 +536,10 @@ namespace Delay_Cam.Views
             });
 
             LogService.Info("CameraPage", $"FPS sélectionné: {fps}");
+
+            // Message immédiat si le capteur ne tient pas cette cadence (dépend de
+            // l'appareil : frontale limitée à 30 fps sur le HONOR de test).
+            UpdateFpsWarning();
         }
 
         private void UpdateFpsPopupSelection()

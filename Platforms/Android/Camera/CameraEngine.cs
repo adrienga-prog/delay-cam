@@ -73,8 +73,13 @@ namespace Delay_Cam.Platforms.Android.Camera
         private int _captureHeight = DelayCamSettings.CaptureHeight;
         private int _encodeWidth = DelayCamSettings.CaptureWidth;
         private int _encodeHeight = DelayCamSettings.CaptureHeight;
-        private int _frontRotationOffset;
-        private int _rearRotationOffset = 180;
+        private const string FrontRotationKey = "delaycam.rotation.front";
+        private const string RearRotationKey = "delaycam.rotation.rear";
+
+        // Corrections d'orientation persistées (le montage du capteur varie d'un
+        // modèle à l'autre, et l'utilisateur peut l'ajuster via le menu Diagnostic).
+        private int _frontRotationOffset = global::Microsoft.Maui.Storage.Preferences.Get(FrontRotationKey, 0);
+        private int _rearRotationOffset = global::Microsoft.Maui.Storage.Preferences.Get(RearRotationKey, 0);
         private global::Android.Graphics.SurfaceTexture? _probeTexture;
         private HighSpeedSurfaceEncoder? _probeEncoder;
         private AndroidSurface? _previewSurface;
@@ -82,9 +87,19 @@ namespace Delay_Cam.Platforms.Android.Camera
         private long _probeReported;
         private bool _isHighSpeedRecording;
         private double _measuredFps;
+        private int _recordCopyLogs;
+
+        /// <summary>
+        /// Tampon de lecture d'un plan entier de l'image caméra (un seul accès JNI par
+        /// plan au lieu d'un par ligne, qui coûtait ~700 ms par frame 720p).
+        /// </summary>
+        private byte[] _planeScratch = [];
         private string? _cameraId;
         private string? _preferredCameraId;
         private readonly List<(int Width, int Height, int FpsMin, int FpsMax)> _highSpeedConfigs = new();
+
+        /// <summary>Plages AE (cadence « normale ») exposées par la caméra active.</summary>
+        private readonly List<(int Lower, int Upper)> _aeFpsRanges = new();
 
         public CameraEngine(global::Android.Content.Context context)
         {
@@ -111,9 +126,13 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// <summary>
         /// Correction d'orientation de l'aperçu, en degrés.
         ///
-        /// Valeur de départ : 180° pour la dorsale, 0° pour la frontale. Elle est
-        /// ajustable en direct (menu Diagnostic → « Rotation de l'aperçu ») car le
-        /// montage du capteur varie d'un modèle à l'autre.
+        /// Valeur de départ : 0° pour les deux caméras — la formule Camera2 de
+        /// <c>GlDelayPreviewView</c> (orientation capteur ± rotation écran) donne déjà
+        /// l'image à l'endroit sur la plupart des appareils. Une correction de 180° y
+        /// avait été ajoutée par erreur pour la dorsale, ce qui la retournait.
+        /// Reste ajustable en direct (menu Diagnostic → rotation 0/90/180/270°) et
+        /// **persistée** entre deux lancements, car le montage du capteur varie d'un
+        /// modèle à l'autre.
         /// </summary>
         public int PreviewRotationOffset =>
             ((IsFrontFacing ? _frontRotationOffset : _rearRotationOffset) % 360 + 360) % 360;
@@ -121,13 +140,31 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// <summary>Fait pivoter l'aperçu de 90° (sens horaire) pour la caméra courante.</summary>
         public void RotatePreview(int deltaDegrees = 90)
         {
+            SetPreviewRotation(PreviewRotationOffset + deltaDegrees);
+        }
+
+        /// <summary>Fixe la correction d'orientation de l'aperçu pour la caméra courante.</summary>
+        public void SetPreviewRotation(int degrees)
+        {
+            int normalized = ((degrees % 360) + 360) % 360;
+
             if (IsFrontFacing)
             {
-                _frontRotationOffset = ((_frontRotationOffset + deltaDegrees) % 360 + 360) % 360;
+                _frontRotationOffset = normalized;
             }
             else
             {
-                _rearRotationOffset = ((_rearRotationOffset + deltaDegrees) % 360 + 360) % 360;
+                _rearRotationOffset = normalized;
+            }
+
+            try
+            {
+                global::Microsoft.Maui.Storage.Preferences.Set(FrontRotationKey, _frontRotationOffset);
+                global::Microsoft.Maui.Storage.Preferences.Set(RearRotationKey, _rearRotationOffset);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Camera", $"Mémorisation de la rotation impossible : {ex.Message}");
             }
 
             AppLog.Info("Camera",
@@ -147,6 +184,54 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         /// <summary>Vrai quand la capture passe par la session contrainte haute cadence.</summary>
         public bool IsHighSpeedMode => _highSpeed && _running;
+
+        /// <summary>
+        /// Cadence maximale réellement exposée par la caméra active (0 = inconnue tant
+        /// que la caméra n'est pas ouverte).
+        ///
+        /// Elle dépend du couple capteur/matériel : la dorsale du HONOR VKJ-NX9 annonce
+        /// jusqu'à 240 fps en haute cadence, sa frontale plafonne à 30 fps. Cela permet
+        /// de prévenir l'utilisateur au lieu de laisser croire que la cadence demandée
+        /// est appliquée.
+        /// </summary>
+        public int MaxSupportedFps { get; private set; }
+
+        /// <summary>Émis quand les capacités de la caméra active sont (re)connues.</summary>
+        public event EventHandler? CapabilitiesChanged;
+
+        /// <summary>
+        /// Recalcule la cadence maximale tenable : maximum des plages haute cadence,
+        /// sinon plafond des plages AE « normales ».
+        /// </summary>
+        private void UpdateMaxSupportedFps()
+        {
+            int highSpeedMax = _highSpeedConfigs.Count == 0
+                ? 0
+                : _highSpeedConfigs.Max(config => config.FpsMax);
+
+            int normalMax = _aeFpsRanges.Count == 0
+                ? 0
+                : _aeFpsRanges.Max(range => range.Upper);
+
+            int max = Math.Max(highSpeedMax, normalMax);
+            if (max <= 0)
+            {
+                return;
+            }
+
+            if (max == MaxSupportedFps)
+            {
+                return;
+            }
+
+            MaxSupportedFps = max;
+
+            AppLog.Info("Camera",
+                $"Cadence maximale de cette caméra : {max} fps " +
+                $"(haute cadence {highSpeedMax} fps, plages AE {normalMax} fps)");
+
+            CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        }
 
         public void SetDelaySeconds(double seconds)
         {
@@ -173,6 +258,14 @@ namespace Delay_Cam.Platforms.Android.Camera
             _requestedFps = fps;
             _highSpeedUnsupported = false;   // nouvelle tentative autorisée
             AppLog.Info("Camera", $"Cadence de capture demandée : {fps} fps");
+
+            // Prévenir tout de suite si l'appareil ne sait pas tenir cette cadence :
+            // sinon l'utilisateur croit filmer en 240 fps alors que la capture plafonne
+            // à la cadence matérielle (30 fps sur la plupart des capteurs frontaux).
+            if (MaxSupportedFps > 0 && fps > MaxSupportedFps)
+            {
+                Raise($"{fps} fps non pris en charge : cette caméra plafonne à {MaxSupportedFps} fps");
+            }
 
             if (_running && EnableHighSpeedCapture)
             {
@@ -585,7 +678,9 @@ namespace Delay_Cam.Platforms.Android.Camera
                     $"({_highSpeedConfigs.Count} configuration(s) connue(s)) → repli en mode normal, " +
                     "la cadence réelle sera celle du matériel (≤ 30 fps)");
 
-                Raise($"Caméra limitée : {_requestedFps} fps indisponible");
+                Raise(MaxSupportedFps > 0
+                    ? $"{_requestedFps} fps non pris en charge : cette caméra plafonne à {MaxSupportedFps} fps"
+                    : $"Caméra limitée : {_requestedFps} fps indisponible");
                 return;
             }
 
@@ -769,6 +864,8 @@ namespace Delay_Cam.Platforms.Android.Camera
             {
                 AppLog.Warn("Camera", $"Lecture des capacités haute cadence impossible : {ex.Message}");
             }
+
+            UpdateMaxSupportedFps();
         }
 
         /// <summary>
@@ -778,6 +875,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         private void ResolveFpsRange(CameraCharacteristics characteristics)
         {
             _aeFpsRange = null;
+            _aeFpsRanges.Clear();
 
             try
             {
@@ -811,6 +909,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                 AppLog.Info("Camera",
                     "Plages AE disponibles : " +
                     string.Join(", ", ranges.Select(range => $"[{range.Lower}-{range.Upper}]")));
+
+                _aeFpsRanges.AddRange(ranges);
 
                 var match = ranges
                     .Where(range => range.Lower <= _requestedFps && range.Upper >= _requestedFps)
@@ -850,6 +950,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _aeFpsRange = null;
                 AppLog.Warn("Camera", $"Analyse des plages AE impossible : {ex.Message}");
             }
+
+            UpdateMaxSupportedFps();
         }
 
         public void Stop()
@@ -1025,6 +1127,15 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             bool cameraChanged = _cameraId != chosen.Id;
             _cameraId = chosen.Id;
+
+            if (cameraChanged)
+            {
+                // Les capacités sont propres à chaque capteur : on repart de zéro avant
+                // de les reprober (sinon la frontale hériterait du 240 fps de la dorsale).
+                MaxSupportedFps = 0;
+                _aeFpsRanges.Clear();
+                _highSpeedConfigs.Clear();
+            }
 
             var orientation = characteristics.Get(CameraCharacteristics.SensorOrientation) as Java.Lang.Integer;
             SensorOrientation = orientation?.IntValue() ?? 90;
@@ -1476,11 +1587,32 @@ namespace Delay_Cam.Platforms.Android.Camera
                 var encoder = _encoder;
                 if (encoder != null && encoder.IsRunning)
                 {
+                    int planeScratchNeeded = _captureWidth * _captureHeight * 2;
+                    if (_planeScratch.Length < planeScratchNeeded)
+                    {
+                        _planeScratch = new byte[planeScratchNeeded];
+                    }
+
                     if (encoder.TryRentBuffer(out var buffer) && buffer != null)
                     {
+                        long copyStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+
                         bool copied = _encodeWidth == _captureWidth && _encodeHeight == _captureHeight
-                            ? YuvFrameCopy.CopyToI420(image, buffer, _rowScratch)
+                            ? YuvFrameCopy.CopyToI420(image, buffer, _planeScratch)
                             : YuvFrameCopy.DownscaleToI420(image, _encodeWidth, _encodeHeight, buffer, _rowScratch);
+
+                        // Mesure du coût réel : si cette copie dépasse quelques ms, elle
+                        // bloque le thread de capture (le HAL cesse alors de livrer des
+                        // frames → aperçu figé pendant l'enregistrement).
+                        double copyMs = (System.Diagnostics.Stopwatch.GetTimestamp() - copyStartTicks)
+                                        * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                        if (_recordCopyLogs < 12 || copyMs > 25)
+                        {
+                            _recordCopyLogs++;
+                            AppLog.Debug("Capture",
+                                $"copie encodage {_encodeWidth}x{_encodeHeight} : {copyMs:0.0} ms " +
+                                $"(image {_captureWidth}x{_captureHeight})");
+                        }
 
                         if (copied)
                         {
@@ -1572,7 +1704,9 @@ namespace Delay_Cam.Platforms.Android.Camera
                 encodeHeight,
                 _requestedFps,
                 playbackFps,
-                SensorOrientation);
+                // Le fichier doit être orienté comme l'aperçu corrigé (sinon la vidéo
+                // apparaît couchée/inversée dans la galerie).
+                (SensorOrientation + PreviewRotationOffset) % 360);
 
             encoder.StatusChanged += (_, message) => Raise(message);
 

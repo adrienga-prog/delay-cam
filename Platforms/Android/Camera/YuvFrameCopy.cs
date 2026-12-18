@@ -55,8 +55,14 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         /// <summary>
         /// Copie l'image source en I420 packé pleine résolution (pour l'encodeur).
+        ///
+        /// Lecture en **un seul accès JNI par plan** puis réarrangement en mémoire
+        /// managée : les accès ligne par ligne coûtaient ~700 ms par frame 720p sur le
+        /// HONOR VKJ-NX9 (verrou de buffer graphique à chaque appel), ce qui bloquait le
+        /// thread de capture — l'aperçu se figeait dès le début de l'enregistrement.
         /// </summary>
-        public static bool CopyToI420(AndroidImage source, byte[] destination, byte[] rowScratch)
+        /// <param name="scratch">Tampon de travail, au moins la taille du plus grand plan.</param>
+        public static bool CopyToI420(AndroidImage source, byte[] destination, byte[] scratch)
         {
             try
             {
@@ -69,17 +75,67 @@ namespace Delay_Cam.Platforms.Android.Camera
                 int cWidth = width / 2;
                 int cHeight = height / 2;
 
-                return CopyPlane(planes[0], width, destination, 0,
-                           width, height, 1, 1, rowScratch)
-                    && CopyPlane(planes[1], cWidth, destination, ySize,
-                           cWidth, cHeight, 1, 1, rowScratch)
-                    && CopyPlane(planes[2], cWidth, destination, ySize + (cWidth * cHeight),
-                           cWidth, cHeight, 1, 1, rowScratch);
+                return ReadPlane(planes[0], destination, 0, width, height, scratch)
+                    && ReadPlane(planes[1], destination, ySize, cWidth, cHeight, scratch)
+                    && ReadPlane(planes[2], destination, ySize + (cWidth * cHeight), cWidth, cHeight, scratch);
             }
             catch
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Lit un plan complet en un appel JNI, puis recopie les lignes utiles dans la
+        /// destination (padding de ligne supprimé, chroma entrelacé dé-stratifié).
+        /// </summary>
+        private static bool ReadPlane(
+            AndroidImage.Plane plane,
+            byte[] destination,
+            int destinationOffset,
+            int dstWidth,
+            int dstHeight,
+            byte[] scratch)
+        {
+            var buffer = plane.Buffer;
+            if (buffer == null) return false;
+
+            int rowStride = plane.RowStride;
+            int pixelStride = plane.PixelStride;
+            if (rowStride <= 0 || pixelStride <= 0) return false;
+
+            int remaining = buffer.Remaining();
+            if (remaining <= 0 || remaining > scratch.Length) return false;
+
+            buffer.Position(0);
+            buffer.Get(scratch, 0, remaining);
+
+            int write = destinationOffset;
+
+            for (int row = 0; row < dstHeight; row++)
+            {
+                int rowStart = row * rowStride;
+                if (rowStart >= remaining) return false;
+
+                if (pixelStride == 1)
+                {
+                    int available = Math.Min(dstWidth, remaining - rowStart);
+                    Buffer.BlockCopy(scratch, rowStart, destination, write, available);
+                    write += available;
+                }
+                else
+                {
+                    int index = rowStart;
+                    for (int column = 0; column < dstWidth; column++)
+                    {
+                        if (index >= remaining) return false;
+                        destination[write++] = scratch[index];
+                        index += pixelStride;
+                    }
+                }
+            }
+
+            return true;
         }
 
         /// <summary>

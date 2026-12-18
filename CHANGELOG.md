@@ -35,6 +35,55 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.6.0-alpha.1] - 2026-12-18
+
+**L'enregistrement fonctionne enfin**, l'aperçu ne se fige plus, et la cadence non
+tenue est signalée.
+
+### Corrigé — cause racine de « l'enregistrement ne marche pas »
+- **La copie pleine résolution de l'image caméra coûtait ~700 ms par frame 720p**
+  (`copie encodage 1280x720 : 775 ms` mesuré sur l'appareil). Elle s'exécutait sur le
+  thread de capture : le HAL cessait de livrer des frames (capture mesurée à
+  2-5 fps), l'aperçu se figeait dès le début de l'enregistrement et l'encodeur ne
+  recevait qu'une frame toutes les 0,7 s (MP4 de 4 images, illisible).
+  → `YuvFrameCopy.CopyToI420` lit désormais **chaque plan en un seul accès JNI**
+  (au lieu d'un accès par ligne, chaque accès verrouillant le buffer graphique) et
+  réarrange en mémoire managée : **26-38 ms par frame**.
+  Résultat mesuré : capture **maintenue à 30 fps** pendant l'enregistrement,
+  **77 frames encodées, 0 droppée**, MP4 de **1,39 Mo** valide (`ftyp` + `moov`).
+- Encodeur : entrée écrite dans le **tampon brut I420** quand sa capacité correspond
+  exactement à la frame (cas Qualcomm) ; `getInputImage()` n'est plus utilisé que si
+  un padding de ligne l'exige (il perturbait le codec : 4-6 frames acceptées puis
+  plus aucune sortie).
+- Taille déclarée à `queueInputBuffer` = taille réelle du tampon (plus de
+  `offset and size goes beyond the capacity`).
+- **Plus d'attente active** dans la boucle d'encodage (`DequeueInputBuffer` avec
+  10 ms de délai, frame abandonnée après 500 ms si le codec n'accepte rien) : le
+  thread d'encodage ne prend plus 100 % d'un cœur.
+- Le libellé transitoire « … en cours d'ouverture » est effacé dès que le flux
+  démarre (y compris après une bascule de caméra).
+- Diagnostic : codec retenu + formats couleur supportés, état de la boucle
+  d'encodage chaque seconde (frames/drops/file/pool), coût de la copie d'encodage.
+
+### Modifié
+- **Orientation de la caméra dorsale** : la correction de 180° ajoutée
+  précédemment retournait l'image (la formule Camera2 capteur ± écran donnait déjà
+  le bon sens). Les deux caméras partent maintenant de **0°**, et le menu
+  Diagnostic propose des valeurs **explicites 0/90/180/270°**, **persistées** entre
+  deux lancements (le montage du capteur varie d'un modèle à l'autre).
+- L'indication d'orientation du MP4 suit la correction d'aperçu (vidéo et aperçu
+  orientés pareil).
+
+### Ajouté
+- **Avertissement de cadence non tenue** : le moteur relève la cadence maximale
+  réellement exposée par le capteur actif (`MaxSupportedFps` : 240 fps en dorsale,
+  30 fps en frontale sur le HONOR VKJ-NX9) et le journalise
+  (`Cadence maximale de cette caméra : 30 fps (haute cadence 0 fps, plages AE 30 fps)`).
+  Si l'utilisateur demande plus, un bandeau rouge apparaît sur l'aperçu
+  (« 240 fps non pris en charge : cette caméra plafonne à 30 fps ») et le message
+  est aussi remonté par le moteur. La valeur est recalculée à chaque bascule de
+  caméra.
+
 ## [0.5.2-alpha.1] - 2026-12-18
 
 Documentation du designer visuel, après une confusion prévisible.
