@@ -45,6 +45,17 @@ namespace Delay_Cam.Platforms.Android.Camera
         private readonly int _orientationHint;
         private readonly int _frameBytes;
 
+        /// <summary>
+        /// Nombre de fois où chaque image encodée est écrite dans le fichier.
+        ///
+        /// C'est ce qui produit un ralenti **fluide** : au lieu d'espacer les images dans
+        /// le temps (fichier à 3-5 fps, saccadé), on garde un fichier à
+        /// <see cref="_playbackFps"/> = 30 fps et on répète chaque image N fois. Le
+        /// fichier dure N fois plus longtemps, sans coût d'encodage supplémentaire
+        /// (l'échantillon déjà compressé est simplement muxé N fois).
+        /// </summary>
+        private readonly int _repeatFactor;
+
         private readonly ConcurrentQueue<byte[]> _queue = new();
         private readonly ConcurrentBag<byte[]> _pool = new();
         private readonly MediaCodec.BufferInfo _bufferInfo = new();
@@ -63,7 +74,17 @@ namespace Delay_Cam.Platforms.Android.Camera
         private int _inputLogs;
         private int _outputLogs;
 
-        public VideoEncoder(global::Android.Content.Context context, int width, int height, int captureFps, int playbackFps, int orientationHint)
+        private long _muxerPtsUs;
+        private long _sampleDurationUs;
+
+        public VideoEncoder(
+            global::Android.Content.Context context,
+            int width,
+            int height,
+            int captureFps,
+            int playbackFps,
+            int orientationHint,
+            int repeatFactor = 1)
         {
             _context = context;
             _width = width;
@@ -72,6 +93,8 @@ namespace Delay_Cam.Platforms.Android.Camera
             _playbackFps = Math.Clamp(playbackFps, 1, 60);
             _orientationHint = ((orientationHint % 360) + 360) % 360;
             _frameBytes = YuvFrameCopy.I420Size(width, height);
+            _repeatFactor = Math.Clamp(repeatFactor, 1, 16);
+            _sampleDurationUs = 1_000_000L / _playbackFps;
 
             for (int i = 0; i < BufferPoolSize; i++)
             {
@@ -132,7 +155,10 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _thread = new Thread(EncodeLoop) { IsBackground = true, Name = "DelayCamEncoder" };
                 _thread.Start();
 
-                Raise($"Enregistrement démarré ({_captureFps} fps capture → {_playbackFps} fps lecture)");
+                Raise(_repeatFactor > 1
+                    ? $"Enregistrement démarré ({_captureFps} fps souhaités → fichier " +
+                      $"{_playbackFps} fps, chaque image ×{_repeatFactor} : ralenti ×{_repeatFactor})"
+                    : $"Enregistrement démarré ({_captureFps} fps → {_playbackFps} fps)");
                 return true;
             }
             catch (Exception ex)
@@ -511,9 +537,19 @@ namespace Delay_Cam.Platforms.Android.Camera
                 var buffer = _encoder.GetOutputBuffer(index);
                 if (buffer != null && _bufferInfo.Size > 0 && _muxerStarted && _muxer != null)
                 {
-                    buffer.Position(_bufferInfo.Offset);
-                    buffer.Limit(_bufferInfo.Offset + _bufferInfo.Size);
-                    _muxer.WriteSampleData(_trackIndex, buffer, _bufferInfo);
+                    // Écriture répétée : le fichier reste à 30 fps (fluide) et dure
+                    // « facteur de ralenti » fois plus longtemps. Le même échantillon
+                    // compressé est muxé plusieurs fois → aucun coût d'encodage.
+                    for (int repeat = 0; repeat < _repeatFactor; repeat++)
+                    {
+                        buffer.Position(_bufferInfo.Offset);
+                        buffer.Limit(_bufferInfo.Offset + _bufferInfo.Size);
+
+                        _bufferInfo.PresentationTimeUs = _muxerPtsUs;
+                        _muxerPtsUs += _sampleDurationUs;
+
+                        _muxer.WriteSampleData(_trackIndex, buffer, _bufferInfo);
+                    }
                 }
 
                 bool endOfStream = (_bufferInfo.Flags & MediaCodecBufferFlags.EndOfStream) != 0;

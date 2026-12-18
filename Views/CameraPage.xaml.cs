@@ -172,26 +172,23 @@ namespace Delay_Cam.Views
         private void OnCaptureFpsAdjusted(object? sender, int fps)
         {
             int requested = _selectedFps;
-            _selectedFps = fps;
 
+            // Ne PAS resynchroniser le picker ni renvoyer CaptureFps ici : cela
+            // écraserait l'intention de l'utilisateur (240 → 30) et supprimerait le
+            // facteur de ralenti (l'enregistrement redevenait à vitesse réelle).
             MainThread.BeginInvokeOnMainThread(() =>
             {
-                int[] values = [30, 60, 120, 240];
-                int index = Array.IndexOf(values, fps);
-                if (index >= 0 && FpsPicker.SelectedIndex != index)
-                {
-                    FpsPicker.SelectedIndex = index;
-                }
+                FpsLabel.Text = requested > fps ? $"{requested}→{fps} fps" : $"{fps} fps";
 
-                FpsLabel.Text = $"{fps} fps";
+                double factor = requested > fps && fps > 0 ? (double)requested / fps : 1d;
 
                 ShowFpsNotice(requested > fps
-                    ? $"{requested} fps non pris en charge → bascule sur {fps} fps " +
-                      "(maximum de cette caméra)"
+                    ? $"{requested} fps non pris en charge → capture à {fps} fps, " +
+                      $"ralenti ×{factor:0.#} conservé"
                     : $"{fps} fps appliqués");
             });
 
-            LogService.Warning("CameraPage", $"Cadence ajustée : {requested} → {fps} fps");
+            LogService.Warning("CameraPage", $"Cadence : {requested} fps souhaités, {fps} fps captés");
         }
 
         /// <summary>Affiche le bandeau rouge d'information de cadence (masqué après 6 s).</summary>

@@ -35,6 +35,26 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.6.2-alpha.1] - 2026-12-18
+
+### Corrigé — le ralenti était perdu, et le fichier est maintenant fluide
+- La cadence **souhaitée** (ex. 240) est conservée même quand la capture est ramenée à
+  30 fps : c'est elle qui détermine le facteur de ralenti (`DesiredCaptureFps`).
+  Auparavant l'UI renvoyait au moteur la valeur recadrée (30), ce qui écrasait
+  l'intention → **les vidéos étaient enregistrées à vitesse réelle**.
+- Le fichier n'est plus produit à 3-5 fps (saccadé) : il reste à **30 fps** et chaque
+  image est écrite **N fois** dans le MP4 (répétition d'échantillons déjà compressés,
+  aucun coût d'encodage). Mesuré sur appareil : 240 fps demandés → fichier 30 fps,
+  images ×8, **20,5 s de vidéo pour ~5 s captées** (`mvhd` vérifié).
+- Étiquette FPS : `240→30 fps` quand la demande est recadrée, et le bandeau rouge
+  précise « ralenti ×8 conservé ».
+- Nom du fichier : garde la cadence souhaitée (`…_240fps.mp4`) pour être reconnaissable.
+
+### Connu (prochaine étape)
+- Le ralenti effectif dépend du débit de traitement (~15 images/s traitées) : ×8 sur
+  les images captées ≈ ×4 en temps réel. Un vrai ×8 **fluide** exige des images
+  réellement captées à 240 fps (session haute cadence + surface d'entrée d'encodeur).
+
 ## [0.6.1-alpha.1] - 2026-12-18
 
 ### Modifié — cadences : on bascule au lieu de mentir

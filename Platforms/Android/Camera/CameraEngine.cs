@@ -176,6 +176,14 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// <summary>Cadence de capture réellement demandée (bornée à ce qu'une session normale accepte).</summary>
         public int CaptureFps => _requestedFps;
 
+        /// <summary>
+        /// Cadence **souhaitée par l'utilisateur** (ex. 240), avant tout ajustement au
+        /// matériel. C'est elle qui détermine le facteur de ralenti du fichier : demander
+        /// 240 sur une caméra qui ne capte que 30 fps doit produire un ralenti ×8, et non
+        /// une vidéo à vitesse réelle.
+        /// </summary>
+        public int DesiredCaptureFps { get; private set; } = 30;
+
         public long DelayNs => Interlocked.Read(ref _delayNs);
 
         public bool IsRunning => _running;
@@ -272,6 +280,11 @@ namespace Delay_Cam.Platforms.Android.Camera
         public void SetCaptureFps(int fps)
         {
             fps = Math.Clamp(fps, 15, 240);
+
+            // L'intention de l'utilisateur est conservée telle quelle (elle donne le
+            // facteur de ralenti) ; seule la cadence de capture est ramenée à ce que le
+            // matériel sait tenir.
+            DesiredCaptureFps = fps;
 
             // Basculer vers une cadence tenable plutôt que d'accepter une valeur que le
             // matériel ne sait pas produire (l'UI est prévenue et se met à jour).
@@ -1701,35 +1714,39 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             StopRecordingInternal();
 
-            // Ralenti attendu = cadence demandée / 30 (240 → ×8, 120 → ×4, 60 → ×2).
-            double requestedSlowFactor = Math.Max(1.0, _requestedFps / 30.0);
+            // Ralenti = cadence souhaitée / cadence réellement captée (240 souhaités sur
+            // 30 fps réels → ×8). Le fichier reste à 30 fps : chaque image est écrite
+            // plusieurs fois, ce qui donne un ralenti FLUIDE au lieu d'un fichier à 5 fps.
+            int desiredFps = Math.Max(30, DesiredCaptureFps);
+            double captureRate = _measuredFps > 1 ? _measuredFps : Math.Min(_requestedFps, 30);
+            captureRate = Math.Clamp(captureRate, 10, 60);
 
-            // Cadence réellement mesurée : elle détermine le ralenti atteignable.
-            // Sans haute cadence (HAL qui refuse), on ralentit quand même le fichier en
-            // espaçant davantage les timestamps (plancher 10 fps pour rester lisible).
-            double measured = _measuredFps > 1 ? _measuredFps : Math.Min(_requestedFps, 30);
-            int playbackFps = Math.Clamp((int)Math.Round(measured / requestedSlowFactor), 5, 30);
-            double effectiveSlowFactor = Math.Max(1.0, measured / playbackFps);
+            double slowFactor = Math.Max(1.0, desiredFps / captureRate);
+            int repeat = Math.Clamp((int)Math.Round(slowFactor), 1, 16);
+            const int playbackFps = 30;
 
             var (encodeWidth, encodeHeight) = ChooseEncodeSize();
             _encodeWidth = encodeWidth;
             _encodeHeight = encodeHeight;
 
             AppLog.Info("Encoder",
-                $"Enregistrement : capture {_captureWidth}x{_captureHeight} @ {_requestedFps} fps demandés " +
-                $"({(_highSpeed ? "haute cadence" : "normale")}), mesuré {measured:0.#} fps → " +
-                $"encodage {encodeWidth}x{encodeHeight} à {playbackFps} fps " +
-                $"(ralenti ×{effectiveSlowFactor:0.#})");
+                $"Enregistrement : capture {_captureWidth}x{_captureHeight} à {captureRate:0.#} fps réels " +
+                $"({_requestedFps} fps tenables, {desiredFps} fps souhaités) → fichier " +
+                $"{encodeWidth}x{encodeHeight} à {playbackFps} fps, chaque image écrite {repeat}× " +
+                $"(ralenti ×{repeat})");
 
             var encoder = new VideoEncoder(
                 _context,
                 encodeWidth,
                 encodeHeight,
-                _requestedFps,
+                // Nom du fichier et messages : on garde la cadence SOUHAITÉE (240),
+                // c'est elle que l'utilisateur reconnaît (le fichier est ralenti ×N).
+                desiredFps,
                 playbackFps,
                 // Le fichier doit être orienté comme l'aperçu corrigé (sinon la vidéo
                 // apparaît couchée/inversée dans la galerie).
-                (SensorOrientation + PreviewRotationOffset) % 360);
+                (SensorOrientation + PreviewRotationOffset) % 360,
+                repeat);
 
             encoder.StatusChanged += (_, message) => Raise(message);
 
