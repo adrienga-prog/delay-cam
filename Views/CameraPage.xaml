@@ -1,10 +1,10 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:controls="clr-namespace:Delay_Cam.Controls"
              x:Class="Delay_Cam.Views.CameraPage"
              BackgroundColor="#455A64"
-             Title="Delay Cam">
+             Title="GalliDelay Cam">
 
     <Grid RowDefinitions="*,Auto">
         <!-- Surface native Android pour l'affichage vidéo avec délai -->

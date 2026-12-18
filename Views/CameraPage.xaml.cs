@@ -38,7 +38,7 @@ namespace Delay_Cam.Views
         {
             InitializeComponent();
             LogService.Info("CameraPage", "Page caméra initialisée");
-            LogService.Info("App", $"Delay Cam {AppInfo.Current.VersionString} (versionCode {AppInfo.Current.BuildString})");
+            LogService.Info("App", $"GalliDelay Cam {AppInfo.Current.VersionString} (versionCode {AppInfo.Current.BuildString})");
 
             FpsPicker.SelectedIndex = 0; // 30 fps par défaut
 
@@ -311,7 +311,7 @@ namespace Delay_Cam.Views
                         {
                             await Share.Default.RequestAsync(new ShareFileRequest
                             {
-                                Title = "Journal Delay Cam",
+                                Title = "Journal GalliDelay Cam",
                                 File = new ShareFile(file)
                             });
                         }
@@ -323,7 +323,7 @@ namespace Delay_Cam.Views
 
                     case infoAction:
                         await DisplayAlertAsync(
-                            "Delay Cam",
+                            "GalliDelay Cam",
                             $"Version {AppInfo.Current.VersionString} (build {AppInfo.Current.BuildString})\n" +
                             $"Délai max : {CameraView.MaxDelaySeconds} s\n\n" +
                             $"Journal :\n{AppLog.SessionFile}",

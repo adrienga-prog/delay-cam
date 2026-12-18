@@ -35,6 +35,24 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.7.8-alpha.1] - 2026-12-18
+
+### Modifié — l'application s'appelle **GalliDelay Cam**
+- Nom affiché partout où l'utilisateur le voit : libellé du lanceur Android
+  (`ApplicationTitle`), titre de la fenêtre/du Shell, titre de la page caméra, boîte
+  « Infos version », titre du partage de journal, nom dans le journal de démarrage.
+- Documentation (README) et configuration de débogage VS Code
+  (`GalliDelay Cam — Windows (maquette)`) alignées.
+
+### Conservé volontairement (identifiants techniques)
+- `ApplicationId` = `com.companyname.delaycam` : le changer ferait de l'app une
+  **nouvelle application** (désinstallation de l'ancienne, perte des réglages et de la
+  rotation mémorisée).
+- Fichiers de projet `Delay Cam.csproj` / `Delay Cam.slnx`, assembly et espaces de noms
+  `Delay_Cam` : les renommer casserait les chemins de `launch.json`, `tasks.json` et
+  l'historique git sans aucun bénéfice visible.
+- Préfixe des vidéos `DelayCam_…` (convention de nommage des fichiers enregistrés).
+
 ## [0.7.7-alpha.1] - 2026-12-18
 
 ### Modifié — cadence non prise en charge : message **et** bascule réelle

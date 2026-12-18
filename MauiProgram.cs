@@ -17,7 +17,7 @@ namespace Delay_Cam
             // erreurs de démarrage (permissions, handlers, création de la page).
             AppLog.Initialize();
             AppLog.InstallCrashHandlers();
-            AppLog.LogEnvironment("Delay Cam");
+            AppLog.LogEnvironment("GalliDelay Cam");
 
             var builder = MauiApp.CreateBuilder();
             builder

@@ -51,7 +51,7 @@
         <NoWarn Condition="'$(Configuration)' == 'Debug'">$(NoWarn);MAUI1001</NoWarn>
 
         <!-- Display name -->
-        <ApplicationTitle>Delay Cam</ApplicationTitle>
+        <ApplicationTitle>GalliDelay Cam</ApplicationTitle>
 
         <!-- App Identifier -->
         <ApplicationId>com.companyname.delaycam</ApplicationId>

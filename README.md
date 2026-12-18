@@ -1,4 +1,4 @@
-# Delay Cam
+﻿# GalliDelay Cam
 
 Application Android (MAUI / .NET 10) d'**enregistrement vidéo à retardement** : le flux
 de la caméra est mis en mémoire tampon puis affiché avec un décalage configurable,
@@ -212,7 +212,7 @@ uniquement).
 ### Lancer la maquette
 
 - **VS Code** : onglet *Exécuter et déboguer* → choisir
-  **`Delay Cam — Windows (maquette)`** → F5 (tâche de build incluse).
+  **`GalliDelay Cam — Windows (maquette)`** → F5 (tâche de build incluse).
 - **VS Code, sans débogueur** : `Terminal > Exécuter la tâche… >`
   **`Lancer la maquette Windows`** (la fenêtre reste ouverte tant que la tâche
   tourne ; `Ctrl+C` dans le terminal la ferme).
@@ -247,7 +247,7 @@ tâche/le debug est arrêté, ou si un `dotnet build` doit réécrire l'exécuta
 (fichier verrouillé). Ce n'est pas un plantage. Pour la rouvrir :
 
 - `Terminal > Exécuter la tâche… > Lancer la maquette Windows`, ou
-- F5 sur `Delay Cam — Windows (maquette)`.
+- F5 sur `GalliDelay Cam — Windows (maquette)`.
 
 Si elle se ferme **immédiatement** au lancement, c'est un vrai crash : lancer
 l'exécutable depuis un terminal pour lire la sortie, ou consulter le journal
