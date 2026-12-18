@@ -157,10 +157,72 @@ else {
     Write-Warning 'Manifeste généré introuvable : contrôles de version ignorés.'
 }
 
+# --- Symboles natifs pour Google Play -----------------------------------------
+# Sans ce zip, Play affiche à chaque envoi : « Cet App Bundle contient du code natif,
+# et vous n'avez pas importé de symboles de débogage ». On rassemble les .so NON
+# strippés produits par le build, dans l'arborescence attendue par Play :
+#   <abi>/libaot-<Assembly>.dll.so   (android-<abi>\aot\*.dll.so)
+#   <abi>/libassembly-store.so, libxamarin-app.so, libxamarin-app.dbg.so…
+#                                     (app_shared_libraries\<abi>\*.so)
+# Les bibliothèques du runtime (libmonodroid.so, libmonosgen-2.0.so, libSystem.*.Native)
+# viennent des packs .NET déjà strippés : Play associe ce qu'il peut, le zip partiel
+# reste accepté.
+$objRoot = Join-Path $env:LOCALAPPDATA "DelayCam\obj\Delay Cam\$Configuration\net10.0-android"
+$abiMap = [ordered]@{ 'arm64-v8a' = 'android-arm64'; 'x86_64' = 'android-x64' }
+
+$symbolsZip = Join-Path $outputRoot "$packageName-$versionName-vc$buildVersionCode-native-symbols.zip"
+if (Test-Path $symbolsZip) { Remove-Item -LiteralPath $symbolsZip -Force }
+
+$symbolsStage = Join-Path $env:TEMP "delaycam-symbols-$buildVersionCode"
+if (Test-Path $symbolsStage) { Remove-Item -LiteralPath $symbolsStage -Recurse -Force }
+New-Item -ItemType Directory -Path $symbolsStage | Out-Null
+
+$symbolCount = 0
+foreach ($abi in $abiMap.Keys) {
+    $abiTarget = Join-Path $symbolsStage $abi
+    New-Item -ItemType Directory -Path $abiTarget -Force | Out-Null
+
+    $aotDir = Join-Path (Join-Path $objRoot $abiMap[$abi]) 'aot'
+    if (Test-Path $aotDir) {
+        Get-ChildItem $aotDir -Filter '*.so' -File | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $abiTarget ("libaot-" + $_.Name)) -Force
+            $symbolCount++
+        }
+    }
+
+    $sharedDir = Join-Path $objRoot "app_shared_libraries\$abi"
+    if (Test-Path $sharedDir) {
+        Get-ChildItem $sharedDir -Filter '*.so' -File | ForEach-Object {
+            # Play associe les symboles aux bibliothèques livrées : le nom doit garder le
+            # préfixe « lib » (ex. assembly-store.so → libassembly-store.so).
+            $targetName = if ($_.Name.StartsWith('lib')) { $_.Name } else { 'lib' + $_.Name }
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $abiTarget $targetName) -Force
+            $symbolCount++
+        }
+    }
+}
+
+if ($symbolCount -gt 0) {
+    Compress-Archive -Path (Join-Path $symbolsStage '*') -DestinationPath $symbolsZip -CompressionLevel Optimal
+    Write-Host ''
+    Write-Host 'Symboles natifs prêts :' -ForegroundColor Green
+    Write-Host "  $symbolsZip"
+    Write-Host ("  {0} fichiers .so, {1:N1} Mo" -f $symbolCount, ((Get-Item $symbolsZip).Length / 1MB))
+}
+else {
+    Write-Warning "Aucun symbole natif trouvé ($objRoot) : rien à importer sur Play."
+}
+
+Remove-Item -LiteralPath $symbolsStage -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host ''
 Write-Host 'Dépôt sur Google Play :' -ForegroundColor Yellow
 Write-Host '  Play Console > votre application > Tests > Test interne (ou Production)'
 Write-Host '  > Créer une release > Importer le .aab ci-dessus > Notes de version > Déployer.'
+Write-Host ''
+Write-Host 'Sur la même page de release, en bas :'
+Write-Host '  - « Symboles de débogage natif »  : importer le .zip ci-dessus'
+Write-Host '  - « Fichier de désobscurcissement » : sans objet (R8 n''obfusque pas le code .NET)'
 Write-Host ''
 Write-Host 'Le versionCode ci-dessus doit être strictement supérieur à celui déjà publié.'
 Write-Host 'Détails : docs\PUBLICATION_GOOGLE_PLAY.md'

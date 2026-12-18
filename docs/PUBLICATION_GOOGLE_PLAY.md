@@ -492,5 +492,31 @@ $env:JAVA_HOME = 'C:\Program Files\Android\openjdk\jdk-21.0.13.1'
 Attendu : `CN=GalliDelay Cam, OU=Android, O=Galli, C=FR` et le même `versionCode` que
 l'`.aab`. L'APK ne doit **jamais** être déposé sur Play.
 
+### 14.4 Avertissements Play à l'import du bundle
+
+Deux avertissements (non bloquants) apparaissent à chaque envoi :
+
+| Avertissement | Cause | Action |
+|---|---|---|
+| « Aucun fichier de désobscurcissement n'est associé à cet App Bundle » | Play ne reçoit aucun `mapping.txt` | **Sans objet** : le code managé .NET n'est pas obfusqué, et R8 tourne avec `-dontobfuscate` pour la couche Java générée (les noms doivent rester stables pour la liaison JNI). Il n'existe donc pas de mapping à fournir ; l'avertissement est informatif. |
+| « Cet App Bundle contient du code natif, et vous n'avez pas importé de symboles de débogage » | Le bundle embarque `libmonodroid.so`, `libmonosgen-2.0.so` et 89 `libaot-*.dll.so` par ABI | Importer **`artifacts\<nom>-native-symbols.zip`** dans le champ *Symboles de débogage natif* de la page de release. |
+
+Le zip de symboles est produit **automatiquement** par
+`scripts\Build-AndroidBundle.ps1` (16 Mo environ, 184 fichiers) :
+
+```
+arm64-v8a\libaot-Delay Cam.dll.so        ← obj\…\android-arm64\aot\*.dll.so (non strippés)
+arm64-v8a\libaot-System.Private.CoreLib.dll.so
+arm64-v8a\libassembly-store.so
+arm64-v8a\libxamarin-app.so
+arm64-v8a\libxamarin-app.dbg.so
+x86_64\…                                 ← idem pour l'autre ABI
+```
+
+Les bibliothèques du runtime (`libmonodroid.so`, `libmonosgen-2.0.so`,
+`libSystem.*.Native.so`) proviennent des packs .NET déjà strippés : elles ne sont pas
+dans le zip, et Play accepte un envoi partiel.
+
+
 
 
