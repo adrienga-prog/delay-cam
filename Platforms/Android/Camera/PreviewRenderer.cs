@@ -237,6 +237,19 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// </summary>
         private void ReportEmptyBuffer(CameraEngine engine)
         {
+            // En haute cadence, le flux part directement dans l'encodeur : il n'y a
+            // volontairement aucun aperçu à afficher.
+            if (engine.IsHighSpeedMode)
+            {
+                if (!_emptyReported)
+                {
+                    _emptyReported = true;
+                    AppLog.Info("GL", "Mode haute cadence : aperçu suspendu (flux dirigé vers l'encodeur)");
+                }
+
+                return;
+            }
+
             long now = global::Android.OS.SystemClock.ElapsedRealtime();
 
             if (_emptySinceMs == 0)

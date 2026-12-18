@@ -35,6 +35,43 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 - Fluidité de l'aperçu direct et des délais élevés.
 - Lecture/orientation des MP4 enregistrés.
 
+## [0.4.3-alpha.1] - 2026-12-18
+
+Enregistrement enfin exploitable + percée sur la haute cadence.
+
+### Corrigé (critique)
+- **Format de couleur de l'encodeur** : `0x7F000789` était utilisé en croyant que
+  c'était `COLOR_FormatYUV420Flexible`, alors que cette valeur est
+  **`COLOR_FormatSurface`** (0x7F000789) — la vraie valeur flexible est
+  **0x7F420888**. L'`Image` d'entrée de l'encodeur était donc inexploitable et les
+  fichiers produits étaient illisibles. C'est la cause réelle du « MP4 illisible ».
+
+### Percée (haute cadence)
+Sessions contraintes testées sur l'appareil, résultats mesurés :
+
+| Cibles de la session | Rafale (`createHighSpeedRequestList`) |
+|---|---|
+| `ImageReader` YUV_420_888 | ❌ 0 requête |
+| `SurfaceTexture` seule | ❌ 0 requête |
+| `SurfaceTexture` + **surface d'encodeur MediaCodec** | ✅ **1 requête** → « Capture HAUTE CADENCE démarrée : 1280×720, AE [240-240] » |
+| `ImageReader` PRIVATE + surface d'encodeur | ❌ 0 requête |
+
+⇒ Le HAL Honor n'accepte la rafale que si la cible inclut une **surface d'encodeur
+MediaCodec** (`createInputSurface`) **et** une `SurfaceTexture`.
+
+### Ajouté
+- `HighSpeedSurfaceEncoder` : encodeur H.264 alimenté par la caméra via sa Surface,
+  avec **ré-estampillage** des échantillons (1/playbackFps) pour produire un vrai
+  ralenti (240 → 30 fps = ×8) et finalisation MP4 propre.
+- Journalisation du résultat de `createHighSpeedRequestList` (nombre de requêtes).
+
+### Limite restante (étape suivante)
+Une `SurfaceTexture` non consommée cesse de recevoir des images : il faut
+`updateTexImage()` **sur un contexte OpenGL** (texture externe `samplerExternalOES`).
+La haute cadence est donc laissée **désactivée** (`EnableHighSpeedCapture = false`)
+en attendant l'aperçu en texture externe, qui débloquera le vrai 120/240 fps —
+et supprimera au passage la latence d'aperçu actuelle (~150 ms).
+
 ## [0.4.2-alpha.1] - 2026-12-18
 
 Stabilisation : plus de tentative haute cadence, ralenti par timestamps uniquement.

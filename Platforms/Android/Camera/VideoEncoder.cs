@@ -24,7 +24,10 @@ namespace Delay_Cam.Platforms.Android.Camera
     /// </summary>
     internal sealed class VideoEncoder : Java.Lang.Object
     {
-        private const int ColorFormatYuv420Flexible = 0x7F000789; // CodecCapabilities.COLOR_FormatYUV420Flexible
+        // CodecCapabilities : COLOR_FormatYUV420Flexible = 0x7F420888
+        // (COLOR_FormatSurface = 0x7F000789 : c'est une AUTRE constante, utilisée pour
+        //  l'encodage depuis une Surface — elle rendait l'Image d'entrée inexploitable.)
+        private const int ColorFormatYuv420Flexible = 0x7F420888;
         private const int QueueCapacity = 12;
         private const int BufferPoolSize = 6;
 

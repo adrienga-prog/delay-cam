@@ -76,8 +76,11 @@ namespace Delay_Cam.Platforms.Android.Camera
         private int _frontRotationOffset;
         private int _rearRotationOffset = 180;
         private global::Android.Graphics.SurfaceTexture? _probeTexture;
+        private HighSpeedSurfaceEncoder? _probeEncoder;
+        private AndroidSurface? _previewSurface;
         private long _probeFrames;
         private long _probeReported;
+        private bool _isHighSpeedRecording;
         private double _measuredFps;
         private string? _cameraId;
         private string? _preferredCameraId;
@@ -140,7 +143,10 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         public bool IsRunning => _running;
 
-        public bool IsRecording => _encoder?.IsRunning == true;
+        public bool IsRecording => _isHighSpeedRecording || _encoder?.IsRunning == true;
+
+        /// <summary>Vrai quand la capture passe par la session contrainte haute cadence.</summary>
+        public bool IsHighSpeedMode => _highSpeed && _running;
 
         public void SetDelaySeconds(double seconds)
         {
@@ -323,15 +329,43 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 if (_highSpeed)
                 {
-                    // SONDE DE DIAGNOSTIC : une session contrainte n'accepte en général
-                    // que des surfaces PRIVATE/SurfaceTexture (pas les ImageReader YUV).
-                    // On branche donc une SurfaceTexture pour vérifier que le capteur
-                    // délivre bien les frames à 120/240 fps.
-                    _probeTexture = new global::Android.Graphics.SurfaceTexture(0);
-                    _probeTexture.SetDefaultBufferSize(_captureWidth, _captureHeight);
-                    _probeTexture.SetOnFrameAvailableListener(new ProbeListener(this), _cameraHandler);
-                    _probeFrames = 0;
-                    _surface = new AndroidSurface(_probeTexture);
+                    // Haute cadence : la SEULE cible acceptée par le HAL est une surface
+                    // d'encodage MediaCodec (validé sur l'appareil : la rafale est
+                    // acceptée dès qu'elle est présente). Pas d'aperçu dans ce mode :
+                    // le flux part directement dans l'encodeur.
+                    _probeEncoder = new HighSpeedSurfaceEncoder(
+                        _captureWidth, _captureHeight, _requestedFps, SensorOrientation);
+                    _probeEncoder.StatusChanged += (_, message) => Raise(message);
+
+                    if (!_probeEncoder.Start())
+                    {
+                        _probeEncoder.Release();
+                        _probeEncoder = null;
+                        _surface = null;
+
+                        AppLog.Error("Camera", "Surface d'encodage haute cadence indisponible : repli");
+                        StopCore("encodeur haute cadence indisponible");
+                        _highSpeedUnsupported = true;
+                        MainThread.BeginInvokeOnMainThread(StartCore);
+                        return;
+                    }
+
+                    _surface = _probeEncoder.InputSurface;
+
+                    // Le HAL exige AUSSI une cible d'aperçu (validé sur l'appareil : la
+                    // rafale n'est acceptée qu'avec aperçu + encodeur). On utilise un
+                    // ImageReader PRIVATE : ses images sont simplement libérées, aucune
+                    // conversion n'est faite, donc aucun coût CPU.
+                    // ImageReader PRIVATE (API 23) : le mode haute cadence l'exige de toute façon.
+#pragma warning disable CA1416
+                    _imageReader = ImageReader.NewInstance(
+                        _captureWidth,
+                        _captureHeight,
+                        global::Android.Graphics.ImageFormatType.Private,
+                        4);
+#pragma warning restore CA1416
+                    _imageReader.SetOnImageAvailableListener(new FrameListener(this), _cameraHandler);
+                    _previewSurface = _imageReader.Surface;
                 }
                 else
                 {
@@ -394,13 +428,20 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             if (_highSpeed)
             {
-                long total = Interlocked.Read(ref _probeFrames);
+                long total = _probeEncoder?.FramesDrained ?? 0;
                 long delta = total - _probeReported;
                 _probeReported = total;
 
-                AppLog.Info("Probe",
-                    $"SurfaceTexture haute cadence : +{delta} frames depuis le dernier battement " +
+                AppLog.Info("HS",
+                    $"Encodeur haute cadence : +{delta} images depuis le dernier battement " +
                     $"(total {total})");
+
+                if (total > 0)
+                {
+                    Interlocked.Exchange(
+                        ref _lastFrameAtNs,
+                        global::Android.OS.SystemClock.ElapsedRealtimeNanos());
+                }
             }
 
             if (!_running || !_shouldBeRunning || _stopping) return;
@@ -846,8 +887,14 @@ namespace Delay_Cam.Platforms.Android.Camera
             try { _probeTexture?.Release(); } catch { }
             _probeTexture = null;
 
+            try { _probeEncoder?.Release(); } catch { }
+            _probeEncoder = null;
+
             try { _surface?.Release(); } catch { }
             _surface = null;
+
+            try { _previewSurface?.Release(); } catch { }
+            _previewSurface = null;
 
             var thread = _cameraThread;
             _cameraThread = null;
@@ -1102,7 +1149,16 @@ namespace Delay_Cam.Platforms.Android.Camera
                         $"Création d'une session CONTRAINTE haute cadence ({_captureWidth}x{_captureHeight})");
 
 #pragma warning disable CA1422 // API 30+ : SessionConfiguration(SessionType.HighSpeed), non géré par tous les HAL
-                    device.CreateConstrainedHighSpeedCaptureSession([surface], callback, _cameraHandler);
+                    var highSpeedSurfaces = new List<AndroidSurface>();
+                    if (_previewSurface != null) highSpeedSurfaces.Add(_previewSurface);
+                    if (_probeEncoder?.InputSurface != null) highSpeedSurfaces.Add(_probeEncoder.InputSurface);
+                    if (highSpeedSurfaces.Count == 0 && surface != null) highSpeedSurfaces.Add(surface);
+
+                    AppLog.Info("Camera",
+                        $"Surfaces de la session contrainte : {highSpeedSurfaces.Count} " +
+                        $"(aperçu{(_probeEncoder?.InputSurface != null ? " + encodeur" : string.Empty)})");
+
+                    device.CreateConstrainedHighSpeedCaptureSession(highSpeedSurfaces, callback, _cameraHandler);
 #pragma warning restore CA1422
                     return;
                 }
@@ -1227,7 +1283,20 @@ namespace Delay_Cam.Platforms.Android.Camera
                     return;
                 }
 
-                request.AddTarget(surface);
+                if (_previewSurface != null)
+                {
+                    request.AddTarget(_previewSurface);
+                }
+
+                if (_probeEncoder?.InputSurface != null)
+                {
+                    request.AddTarget(_probeEncoder.InputSurface);
+                }
+
+                if (_previewSurface == null && _probeEncoder?.InputSurface == null)
+                {
+                    request.AddTarget(surface);
+                }
 
                 (int Lower, int Upper) range = _highSpeedFpsRange ?? (_requestedFps, _requestedFps);
 
@@ -1244,6 +1313,18 @@ namespace Delay_Cam.Platforms.Android.Camera
 #pragma warning disable CA1416 // API 23 : garanti par la session contrainte
                 var burst = highSpeedSession.CreateHighSpeedRequestList(request.Build()!);
 #pragma warning restore CA1416
+
+                AppLog.Info("Probe",
+                    $"createHighSpeedRequestList → {burst?.Count ?? 0} requête(s) " +
+                    $"(surface encodeur : {(_probeEncoder?.InputSurface != null ? "oui" : "non")})");
+
+                if (burst == null || burst.Count == 0)
+                {
+                    AppLog.Error("Probe",
+                        "Le HAL refuse la rafale haute cadence même avec une surface d'encodeur");
+                    OnHighSpeedUnsupported("liste de requêtes vide (HAL)");
+                    return;
+                }
 
                 highSpeedSession.SetRepeatingBurst(burst, null, _cameraHandler);
 
@@ -1324,6 +1405,16 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             try
             {
+                if (_highSpeed)
+                {
+                    // Image PRIVATE : rien à convertir, on la libère (le finally s'en
+                    // charge). Sert uniquement de cible d'aperçu exigée par le HAL et
+                    // de témoin de vie du flux.
+                    Interlocked.Exchange(
+                        ref _lastFrameAtNs,
+                        global::Android.OS.SystemClock.ElapsedRealtimeNanos());
+                    return;
+                }
                 // Timestamp capteur : nanosecondes monotones (SENSOR_TIMESTAMP).
                 long timestampNs = image.Timestamp;
                 if (timestampNs <= 0)
@@ -1421,12 +1512,36 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         public bool StartRecording()
         {
-            if (_encoder?.IsRunning == true) return true;
+            if (_isHighSpeedRecording || _encoder?.IsRunning == true) return true;
 
             if (_device == null)
             {
                 Raise("Caméra non démarrée");
                 return false;
+            }
+
+            // --- Haute cadence : l'encodeur est déjà alimenté par la caméra via sa
+            //     Surface ; il ne reste qu'à démarrer l'écriture du fichier. ---
+            if (_highSpeed)
+            {
+                var highSpeedEncoder = _probeEncoder;
+                if (highSpeedEncoder == null || !highSpeedEncoder.IsRunning)
+                {
+                    Raise("Encodeur haute cadence indisponible");
+                    return false;
+                }
+
+                int slowPlaybackFps = Math.Min(30, _requestedFps);
+
+                if (!highSpeedEncoder.StartRecording(slowPlaybackFps)) return false;
+
+                _isHighSpeedRecording = true;
+
+                AppLog.Info("Encoder",
+                    $"Enregistrement HAUTE CADENCE : {_captureWidth}x{_captureHeight} @ {_requestedFps} fps " +
+                    $"→ lecture {slowPlaybackFps} fps (ralenti ×{(double)_requestedFps / slowPlaybackFps:0.#})");
+
+                return true;
             }
 
             StopRecordingInternal();
@@ -1473,6 +1588,16 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         public async Task<string?> StopRecordingAsync()
         {
+            if (_isHighSpeedRecording)
+            {
+                _isHighSpeedRecording = false;
+
+                string? slowPath = _probeEncoder?.StopRecording();
+                AppLog.Info("Encoder",
+                    slowPath != null ? $"Ralenti haute cadence écrit : {slowPath}" : "Aucun ralenti produit");
+                return slowPath;
+            }
+
             var encoder = _encoder;
             if (encoder == null) return null;
 
