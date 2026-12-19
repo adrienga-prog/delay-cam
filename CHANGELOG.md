@@ -53,19 +53,33 @@ Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule camé
   dans le panneau du bas : la ligne « Zoom » a été retirée, le panneau retrouve ses trois
   lignes (Délai, boutons, Picker caché).
 - Nouveau `Controls/ZoomRulerView` : un **ruban gradué** dessiné en `GraphicsView` qui
-  **défile** en bas de la fenêtre caméra (repère central vert, graduations majeures
-  annotées `1×`, `2×`…), avec le **facteur courant dans une pilule verte** à côté. Il
-  n'apparaît que si le capteur expose du zoom, et se réinitialise à 1× après une bascule.
+  **défile** en bas de la fenêtre caméra (graduations majeures annotées `1×`, `2×`…), avec
+  le **facteur courant dans une pilule à filet blanc** de la même épaisseur que le ruban.
+  Le **repère central est court et bordeaux** (`#8B1E2B`) : un trait sur toute la hauteur
+  masquait les chiffres qui défilent derrière. Il n'apparaît que si le capteur expose du
+  zoom, et se réinitialise à 1× après une bascule.
 - Le facteur est appliqué par **`CONTROL_ZOOM_RATIO`** (API 30+) — repli
   `SCALER_CROP_REGION` sinon — **sans recréer le pipeline** : seule la requête répétée
-  est réémise (`SetZoom` → `StartRepeating`). Les envois sont limités (écart ≥ 2 % ou
-  120 ms) pour ne pas saturer la file de requêtes caméra pendant le geste.
+  est réémise (`SetZoom` → `StartRepeating`). Les envois sont limités (écart ≥ 1 % ou
+  100 ms) pour ne pas saturer la file de requêtes caméra pendant le geste.
 - Sur une caméra logique (plusieurs objectifs), c'est le service caméra qui choisit
   l'ultra grand-angle / grand-angle / téléobjectif selon le facteur, comme l'application
   photo native. Relevé sur le HONOR de test : plage **1,0–8,0× en mode `zoomRatio`**.
 - `ReadZoomCapabilities` relit la plage à chaque changement de caméra ; le ruban repart
   de 1× après une bascule (chaque capteur ayant sa propre plage).
 - Zoom ignoré en mode haute cadence (session contrainte) — journalisé.
+
+### Ajouté — ruban pilotable au doigt + retour clic/haptique
+- **Glisser sur le ruban** change le zoom (`PanGestureRecognizer` sur `ZoomRulerView`,
+  vers la gauche = zoomer) : un glissement sur toute la largeur parcourt ~65 % de la
+  plage, ce qui complète le pincement sur les appareils où le geste à deux doigts est
+  capté par la surface OpenGL. Le résultat du geste est journalisé
+  (`Zoom au défilement : N×`).
+- **Petit clic + vibration légère à chaque cran de 0,25× franchi** (et non à chaque
+  événement de geste, qui ferait vibrer en continu) : `HapticFeedback.Click` +
+  `AudioManager.PlaySoundEffect` (clic système, donc respectueux du réglage « son des
+  touches »). Un seul point d'application du zoom (`ApplyZoomValue`) sert le pincement
+  et le ruban, ce qui garantit un comportement identique.
 
 ### Ajouté — résolution de capture négociée avec le HAL
 - Plus aucune taille en dur : `ChooseCaptureSize()` lit `getOutputSizes(YUV_420_888)` et

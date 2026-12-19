@@ -143,17 +143,22 @@
             <controls:ZoomRulerView x:Name="ZoomRuler"
                                     Grid.Column="0"
                                     HeightRequest="30"
-                                    VerticalOptions="End" />
+                                    VerticalOptions="End">
+                <controls:ZoomRulerView.GestureRecognizers>
+                    <!-- Faire glisser le ruban ajuste le zoom (gauche = zoomer). -->
+                    <PanGestureRecognizer PanUpdated="OnRulerPanUpdated" />
+                </controls:ZoomRulerView.GestureRecognizers>
+            </controls:ZoomRulerView>
 
             <Border Grid.Column="1"
                     VerticalOptions="End"
-                    HeightRequest="26"
-                    Padding="12,0"
+                    HeightRequest="30"
+                    Padding="14,0"
                     BackgroundColor="Transparent"
-                    Stroke="#2E7D32"
+                    Stroke="#FFFFFF"
                     StrokeThickness="1.5">
                 <Border.StrokeShape>
-                    <RoundRectangle CornerRadius="13" />
+                    <RoundRectangle CornerRadius="15" />
                 </Border.StrokeShape>
                 <Label x:Name="ZoomLabel"
                        Text="1,0×"

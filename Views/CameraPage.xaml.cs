@@ -18,8 +18,10 @@ namespace Delay_Cam.Views
 
         private float _pinchBaseZoom = 1f;
         private float _pinchAccumulated = 1f;
+        private float _panBaseZoom = 1f;
         private float _lastZoomSent = 1f;
         private DateTime _lastZoomSentAt = DateTime.MinValue;
+        private int _lastFeedbackStep = int.MinValue;
         private int _delaySeconds = 5;
         private int _previousDelay = 5;
 
@@ -95,14 +97,11 @@ namespace Delay_Cam.Views
 
         /// <summary>
         /// Pincement sur l'aperçu : le facteur suit les doigts et le ruban défile. La valeur
-        /// n'est envoyée au moteur que si l'écart atteint 2 % ou toutes les 120 ms, pour ne
+        /// n'est envoyée au moteur que si l'écart atteint 1 % ou toutes les 100 ms, pour ne
         /// pas saturer la file de requêtes caméra (chaque envoi réémet la requête répétée).
         /// </summary>
         private void OnPreviewPinch(object? sender, PinchGestureUpdatedEventArgs e)
         {
-            float max = Math.Max(1f, CameraView.MaxZoom);
-            float min = Math.Clamp(CameraView.MinZoom, 0.5f, max);
-
             switch (e.Status)
             {
                 case GestureStatus.Started:
@@ -111,28 +110,12 @@ namespace Delay_Cam.Views
                     break;
 
                 case GestureStatus.Running:
-                {
                     // MAUI fournit un facteur INCRÉMENTAL (≈1,0 à chaque événement) : il
                     // faut l'accumuler sur la durée du geste, sinon le zoom ne bouge
                     // quasiment pas (c'était le bug : la valeur restait proche de 1).
                     _pinchAccumulated *= (float)e.Scale;
-
-                    float target = (float)Math.Clamp(_pinchBaseZoom * _pinchAccumulated, min, max);
-
-                    ZoomRuler.SetZoom(target);
-                    ZoomLabel.Text = $"{target:0.0}×";
-
-                    var now = DateTime.UtcNow;
-                    if (Math.Abs(target - _lastZoomSent) >= 0.01f
-                        || (now - _lastZoomSentAt).TotalMilliseconds >= 100)
-                    {
-                        _lastZoomSent = target;
-                        _lastZoomSentAt = now;
-                        CameraView.SetZoom(target);
-                    }
-
+                    ApplyZoomValue(_pinchBaseZoom * _pinchAccumulated);
                     break;
-                }
 
                 case GestureStatus.Completed:
                 case GestureStatus.Canceled:
@@ -143,6 +126,104 @@ namespace Delay_Cam.Views
                     LogService.Info("CameraPage", $"Zoom au pincement : {ZoomRuler.Zoom:0.0}×");
                     break;
             }
+        }
+
+        /// <summary>
+        /// Défilement sur le ruban gradué : un glissement horizontal fait défiler les
+        /// graduations et change le zoom (vers la gauche = zoomer).
+        /// </summary>
+        private void OnRulerPanUpdated(object? sender, PanUpdatedEventArgs e)
+        {
+            switch (e.StatusType)
+            {
+                case GestureStatus.Started:
+                    _panBaseZoom = ZoomRuler.Zoom;
+                    break;
+
+                case GestureStatus.Running:
+                {
+                    float width = (float)Math.Max(1, ZoomRuler.Width);
+                    float range = Math.Max(0.5f, CameraView.MaxZoom - Math.Clamp(CameraView.MinZoom, 0.5f, 10f));
+
+                    // Un glissement sur toute la largeur parcourt ~65 % de la plage : assez
+                    // réactif au doigt, sans devenir incontrôlable sur un long ruban.
+                    float delta = -(float)(e.TotalX / width) * range * 0.65f;
+                    ApplyZoomValue(_panBaseZoom + delta);
+                    break;
+                }
+
+                case GestureStatus.Completed:
+                case GestureStatus.Canceled:
+                    CameraView.SetZoom(ZoomRuler.Zoom);
+                    ZoomLabel.Text = $"{ZoomRuler.Zoom:0.0}×";
+                    LogService.Info("CameraPage", $"Zoom au défilement : {ZoomRuler.Zoom:0.0}×");
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Applique un facteur de zoom : ruban, pilule, retour haptique/sonore par cran, puis
+        /// envoi au moteur (throttlé : 1 % d'écart ou 100 ms).
+        /// </summary>
+        private void ApplyZoomValue(float zoom)
+        {
+            float max = Math.Max(1f, CameraView.MaxZoom);
+            float min = Math.Clamp(CameraView.MinZoom, 0.5f, max);
+            float clamped = Math.Clamp(zoom, min, max);
+
+            ZoomRuler.SetZoom(clamped);
+            ZoomLabel.Text = $"{clamped:0.0}×";
+            PlayZoomFeedback(clamped);
+
+            var now = DateTime.UtcNow;
+            if (Math.Abs(clamped - _lastZoomSent) >= 0.01f
+                || (now - _lastZoomSentAt).TotalMilliseconds >= 100)
+            {
+                _lastZoomSent = clamped;
+                _lastZoomSentAt = now;
+                CameraView.SetZoom(clamped);
+            }
+        }
+
+        /// <summary>
+        /// Petit clic + vibration légère à chaque cran de 0,25× franchi (pas à chaque
+        /// événement de geste, sinon l'appareil vibrerait en continu).
+        /// </summary>
+        private void PlayZoomFeedback(float zoom)
+        {
+            int step = (int)Math.Round(zoom * 4);
+            if (step == _lastFeedbackStep)
+            {
+                return;
+            }
+
+            _lastFeedbackStep = step;
+
+            try
+            {
+                HapticFeedback.Default.Perform(HapticFeedbackType.Click);
+            }
+            catch
+            {
+                // Appareil sans retour haptique : on ignore.
+            }
+
+#if ANDROID
+            try
+            {
+                var audio = global::Android.App.Application.Context
+                    .GetSystemService(global::Android.Content.Context.AudioService)
+                    as global::Android.Media.AudioManager;
+
+                // Son de clic système (0 = AudioManager.FX_KEY_CLICK, constante historique
+                // d'Android) : respecte le réglage « son des touches » de l'utilisateur.
+                audio?.PlaySoundEffect((global::Android.Media.SoundEffect)0);
+            }
+            catch
+            {
+                // Aucun son système disponible : on ignore.
+            }
+#endif
         }
 
         protected override async void OnAppearing()

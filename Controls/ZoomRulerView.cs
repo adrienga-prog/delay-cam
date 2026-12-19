@@ -114,9 +114,16 @@ namespace Delay_Cam.Controls
                     }
                 }
 
-                // Repère central (facteur courant).
-                canvas.FillColor = Colors.White;
-                canvas.FillRoundedRectangle(centerX - 1.5f, rect.Top + 4, 3f, rect.Height - 8, 1.5f);
+                // Repère central : COURT (sous les chiffres) et bordeaux — un trait sur
+                // toute la hauteur masquait les graduations qui défilent derrière.
+                canvas.FillColor = Color.FromArgb("#8B1E2B");
+                float markerHeight = rect.Height * 0.42f;
+                canvas.FillRoundedRectangle(
+                    centerX - 1.5f,
+                    rect.Bottom - markerHeight - 3f,
+                    3f,
+                    markerHeight,
+                    1.5f);
 
                 canvas.RestoreState();
             }
