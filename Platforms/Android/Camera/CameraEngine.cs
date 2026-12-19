@@ -43,6 +43,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         private CameraManager? _cameraManager;
         private CameraDevice? _device;
         private CameraCaptureSession? _session;
+        private CaptureRequest.Builder? _previewRequestBuilder;
         private ImageReader? _imageReader;
         private AndroidSurface? _surface;
         private volatile VideoEncoder? _encoder;
@@ -448,7 +449,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         {
             float clamped = Math.Clamp(ratio, _minZoom, Math.Max(_minZoom, _maxZoom));
 
-            if (Math.Abs(clamped - _zoomRatio) < 0.01f) return;
+            if (Math.Abs(clamped - _zoomRatio) < 0.005f) return;
 
             if (_highSpeed)
             {
@@ -457,10 +458,41 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
 
             _zoomRatio = clamped;
-            AppLog.Info("Camera",
+            AppLog.Debug("Camera",
                 $"Zoom : {clamped:0.0}× (plage {_minZoom:0.0}-{_maxZoom:0.0}×)");
 
-            if (_running) StartRepeating();
+            if (_running) UpdateZoomRequest();
+        }
+
+        /// <summary>
+        /// Réémet la requête répétée avec le nouveau facteur de zoom, **sur le thread
+        /// caméra**. Manipuler la session depuis le thread UI pendant que le pipeline
+        /// livre des frames provoquait des gestes de pincement « bloqués » puis un
+        /// figeage de l'aperçu.
+        /// </summary>
+        private void UpdateZoomRequest()
+        {
+            var builder = _previewRequestBuilder;
+            var session = _session;
+            var handler = _cameraHandler;
+
+            if (builder == null || session == null || handler == null) return;
+
+            handler.Post(() =>
+            {
+                try
+                {
+                    if (_session == null || _previewRequestBuilder == null) return;
+
+                    ApplyZoom(_previewRequestBuilder);
+                    _session.SetRepeatingRequest(_previewRequestBuilder.Build()!, null, _cameraHandler);
+                }
+                catch (Exception ex)
+                {
+                    // Ne jamais remonter une erreur à l'UI pour un simple ajustement de zoom.
+                    AppLog.Warn("Camera", $"Mise à jour du zoom ignorée : {ex.Message}");
+                }
+            });
         }
 
         /// <summary>Recrée entièrement le pipeline (nouvelle ImageReader + nouvelle session).</summary>
@@ -1229,6 +1261,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             try { _session?.StopRepeating(); } catch { }
             try { _session?.Close(); } catch { }
             _session = null;
+            _previewRequestBuilder = null;
 
             try { _device?.Close(); } catch { }
             _device = null;
@@ -1734,6 +1767,10 @@ namespace Delay_Cam.Platforms.Android.Camera
                 }
 
                 ApplyZoom(request);
+
+                // On conserve le builder : le zoom réémettra cette même requête au lieu
+                // d'en reconstruire une (AE/AF compris) à chaque mouvement de doigt.
+                _previewRequestBuilder = request;
 
                 session.SetRepeatingRequest(request.Build()!, null, _cameraHandler);
 

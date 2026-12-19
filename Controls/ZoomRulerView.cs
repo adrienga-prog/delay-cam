@@ -93,7 +93,8 @@ namespace Delay_Cam.Controls
                     bool major = Math.Abs(value - MathF.Round(value)) < 0.01f;
 
                     canvas.StrokeColor = major ? Colors.White : Color.FromArgb("#99FFFFFF");
-                    canvas.StrokeSize = major ? 1.6f : 1f;
+                    // Traits affinés de 40 % (1,6 → 1,0 et 1,0 → 0,6) : plus discret sur l'image.
+                    canvas.StrokeSize = major ? 1f : 0.6f;
 
                     float height = major ? rect.Height * 0.5f : rect.Height * 0.28f;
                     canvas.DrawLine(x, rect.Bottom - height - 3, x, rect.Bottom - 3);
