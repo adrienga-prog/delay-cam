@@ -18,10 +18,10 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
-## [0.10.0-beta.1] - 2026-12-18
+## [0.10.1-beta.1] - 2026-12-19
 
-Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule caméra :
-`versionCode` **1000**.
+Correctifs de la haute cadence (choix de cadence, zoom, aperçu), journalisation
+cloisonnée et artefacts renommés. `versionCode` **1001**.
 
 ### Corrigé (critique) — 60/120/240 fps : aperçu violet + « Aucune image reçue » (Pura, frontale)
 - Symptôme : caméra **frontale** en 240 fps sur le Pura, l'aperçu se coupe (moitié
@@ -61,6 +61,13 @@ Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule camé
   sur son téléobjectif. Le ruban gradué et la pilule adoptent la plage du mode
   (1×-2× en ralenti, plage complète du capteur en 30 fps) et le moteur est resynchronisé
   (`CameraView.SetZoom` dans `ApplyZoomRange`).
+
+### Modifié — ruban de zoom sans fond
+- Le bandeau sombre semi-transparent derrière les graduations est supprimé : traits,
+  libellés et repère bordeaux se dessinent directement sur l'image. La **zone tactile est
+  inchangée** (celle du `GraphicsView`, indépendante du dessin) — vérifié sur appareil :
+  glissement sur le ruban → `Zoom au défilement : 2,7×`, et la luminance de la bande passe
+  de 62/255 (assombrie par le fond) à 90/255 (identique à l'image voisine).
 
 ### Artefacts renommés
 - Les livrables s'appellent désormais `GDCam-<version>-vc<code>.aab`,
@@ -121,6 +128,11 @@ Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule camé
   *Infos version* affiche le dossier de session et la liste des fichiers.
 - `docs/DEVELOPPEMENT.md` : section des journaux réécrite (structure du dossier,
   rôle de chaque fichier, contenu de `camera.log`, ordre de lecture d'un écran noir).
+
+## [0.10.0-beta.1] - 2026-12-18
+
+Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule caméra :
+`versionCode` **1000**.
 
 ### Corrigé (critique) — haute cadence refusée : aperçu violet + « Surface size … »
 - Symptôme : sur une caméra dont la liste haute cadence ne contient que `1920x1080`,
