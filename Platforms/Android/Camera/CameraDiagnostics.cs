@@ -235,6 +235,13 @@ namespace Delay_Cam.Platforms.Android.Camera
                 }
 
                 Log.Info($"{phase} : {lines.Count} paramètres effectifs");
+
+                if (lines.Count == 0)
+                {
+                    Log.Warn($"{phase} : aucune clé exploitable — " +
+                             "la collection renvoyée par CaptureRequest.Keys n'a pas le type attendu");
+                }
+
                 foreach (var line in lines)
                 {
                     Log.Info("    " + line);
