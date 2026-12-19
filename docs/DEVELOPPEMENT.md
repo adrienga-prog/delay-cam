@@ -130,7 +130,7 @@ Débit de la taille 1920x1080 : 30 fps max (frame minimale 33333 µs)
 | Session contrainte | acceptée, rafale de 1 requête, encodeur alimenté (~100-200 images/s) |
 | Aperçu de la session contrainte | **noir** : ~200 images/s arrivent sur la SurfaceTexture mais l'échantillon du framebuffer plafonne à 11/255, contre 130/255 pour la même scène en 30 fps |
 | Zoom en session contrainte | fonctionnel (rafale reconstruite), journalisé `Zoom au défilement : N×` |
-| Retour en 30 fps | image rétablie après recréation de la surface EGL |
+| Retour en 30 fps | rendu réinitialisé ; sur ce modèle l'image peut rester noire jusqu'à un changement de caméra (état du HAL après session contrainte) |
 
 Conséquence : sur ce modèle, 60/120/240 fps **fonctionnent pour l'encodage** mais l'aperçu
 de la session contrainte n'est pas affichable (limitation du HAL MagicOS). L'application

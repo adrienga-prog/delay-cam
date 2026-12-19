@@ -123,6 +123,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// cette taille, sinon la session contrainte est refusée.
         /// </summary>
         public Func<int, int, AndroidSurface?>? HighSpeedSurfaceProvider { get; set; }
+
         private long _probeFrames;
         private long _probeReported;
         private bool _isHighSpeedRecording;
@@ -787,10 +788,9 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 if (wasHighSpeed && !_highSpeed)
                 {
-                    LogHub.Camera.Info(
-                        "Retour d'une session contrainte : recréation de la surface d'aperçu " +
-                        "(certains HAL laissent l'image noire sinon)");
-
+                    // Retour d'une session contrainte : on repart d'un état de rendu propre
+                    // (compteurs, géométrie) sans toucher au matériel.
+                    LogHub.Camera.Info("Retour d'une session contrainte : rendu réinitialisé");
                     CameraChanged?.Invoke(this, EventArgs.Empty);
                 }
             }

@@ -260,7 +260,6 @@ namespace Delay_Cam.Controls
                 // rendu propre, sinon l'aperçu peut rester noir (ancienne frame/texture).
                 PlatformView?.ResetPreviewState();
                 UpdatePreviewOrientation();
-                PlatformView?.RecreateSurface();
             });
         }
 

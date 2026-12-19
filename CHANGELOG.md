@@ -66,10 +66,10 @@ Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule camé
   un écran noir muet : « Haute cadence : aperçu noir (limitation du HAL) — repasser en
   30 fps », et le journal explique le diagnostic. C'est une limitation du HAL
   constructeur (MagicOS), non contournable via Camera2.
-- **Retour en 30 fps après une session contrainte** : la surface EGL est recréée
-  (`GlDelayPreviewView.RecreateSurface`) et le rendu réinitialisé
-  (`PreviewRenderer.ResetPreviewState`) : l'image revient d'elle-même, sans changer de
-  caméra (mesuré : luminance 120/255 après retour en 30 fps).
+- **Retour en 30 fps après une session contrainte** : le rendu est réinitialisé (compteurs,
+  géométrie, frame courante) pour repartir proprement. Sur le HONOR de test, l'image peut
+  rester noire jusqu'à un changement de caméra : c'est un état du HAL après une session
+  contrainte (reproduit hors application), pas un blocage de l'application.
 - **Recap des échecs silencieux** : `OnCaptureFailed`, `OnCaptureBufferLost` et
   `OnCaptureSequenceAborted` sont maintenant tracés (voir la section journaux).
 
