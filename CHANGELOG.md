@@ -23,6 +23,27 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule caméra :
 `versionCode` **1000**.
 
+### Corrigé (critique) — 60/120/240 fps : aperçu violet + « Aucune image reçue » (Pura, frontale)
+- Symptôme : caméra **frontale** en 240 fps sur le Pura, l'aperçu se coupe (moitié
+  violette) et affiche « Aucune image reçue de la caméra » ; seul le 30 fps marchait.
+- Cause : le moteur concluait « 240 fps tenable » à partir des seules **déclarations**
+  du capteur (`getHighSpeedVideoFpsRanges`). Quand la session contrainte était refusée,
+  il retombait en session **normale en gardant 240 fps comme cadence demandée**, puis
+  imposait la plage AE la plus élevée annoncée (ex. `[60,60]`) à une taille de flux qui
+  ne la tient pas. Le HAL accepte la session et ne livre **aucune frame** : session
+  « configurée », aucune erreur, puis 5 réouvertures et « caméra indisponible ».
+- Correctifs (`CameraEngine`) :
+  - `ReadMaxFrameRateForCaptureSize()` : plafond réel de cadence, lu par
+    `getOutputMinFrameDuration(YUV_420_888, taille retenue)`.
+  - `UpdateMaxSupportedFps()` ne compte plus la haute cadence comme tenable après un
+    refus du HAL → `MaxSupportedFps` retombe à 30/60 et le sélecteur grise 60/120/240.
+  - Le repli « plage AE la plus élevée » ne dépasse plus le plafond réel.
+  - Nouveau repli unique **sans plage AE** quand le flux reste muet : le HAL choisit sa
+    cadence, au lieu de relancer à l'identique jusqu'à l'abandon.
+  - Message explicite côté UI : « 240 fps indisponibles : capture à 30 fps ».
+- Conséquence : le 60 fps passe désormais par une session **normale** (plage AE
+  `[60,60]`) quand elle existe, sans dépendre du chemin contraint, plus fragile.
+
 ### Ajouté — journaux cloisonnés par domaine + journal `camera.log` détaillé
 - Chaque lancement crée désormais **un dossier de session**
   (`Logs/delaycam_AAAAMMJJ_HHMMSS/`, 15 conservés) contenant **un fichier par

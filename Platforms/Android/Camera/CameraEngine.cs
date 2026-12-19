@@ -74,6 +74,23 @@ namespace Delay_Cam.Platforms.Android.Camera
         private (int Lower, int Upper)? _highSpeedFpsRange;
         private int _captureWidth = DelayCamSettings.CaptureWidth;
         private int _captureHeight = DelayCamSettings.CaptureHeight;
+
+        /// <summary>
+        /// Cadence maximale que la **taille de capture retenue** sait tenir en session
+        /// normale (`getOutputMinFrameDuration`), 0 si inconnue.
+        ///
+        /// C'est le garde-fou contre les HAL constructeur qui annoncent 60/120 fps dans les
+        /// plages AE alors que la taille choisie ne les tient pas : le couple
+        /// (taille, plage AE) est accepté à la configuration puis ne livre **aucune
+        /// image** (aperçu violet + « Aucune image reçue de la caméra »).
+        /// </summary>
+        private int _maxNormalFps;
+
+        /// <summary>Ne plus imposer de plage AE : le HAL choisit (après un échec de flux).</summary>
+        private bool _aeRangeSuppressed;
+
+        /// <summary>Le repli « sans plage AE » a déjà été tenté pour ce pipeline.</summary>
+        private bool _aeRangeRetryDone;
         private int _encodeWidth = DelayCamSettings.CaptureWidth;
         private int _encodeHeight = DelayCamSettings.CaptureHeight;
         private const string FrontRotationKey = "delaycam.rotation.front";
@@ -265,7 +282,18 @@ namespace Delay_Cam.Platforms.Android.Camera
                 ? 0
                 : _aeFpsRanges.Max(range => range.Upper);
 
-            int deliverable = EnableHighSpeedCapture
+            // La taille de capture retenue peut plafonner **sous** la plage AE annoncée :
+            // le HAL accepte alors la requête puis ne livre plus rien. On ne promet donc
+            // que ce que le débit réel de la taille autorise.
+            if (_maxNormalFps > 0)
+            {
+                normalMax = normalMax > 0 ? Math.Min(normalMax, _maxNormalFps) : _maxNormalFps;
+            }
+
+            // Après un refus du HAL, le chemin haute cadence ne doit plus être annoncé
+            // comme tenable : sinon 240 fps reste « délivrable » alors que la session
+            // normale (seule disponible) plafonne à 30.
+            int deliverable = EnableHighSpeedCapture && !_highSpeedUnsupported
                 ? Math.Max(highSpeedMax, normalMax)
                 : normalMax;
 
@@ -338,6 +366,8 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             _requestedFps = fps;
             _highSpeedUnsupported = false;   // nouvelle tentative autorisée
+            _aeRangeSuppressed = false;      // et on réessaie la plage AE « normale »
+            _aeRangeRetryDone = false;
             AppLog.Info("Camera", $"Cadence de capture demandée : {fps} fps");
 
             if (_running && EnableHighSpeedCapture)
@@ -410,6 +440,8 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             _preferredCameraId = next;
             _highSpeedUnsupported = false;
+            _aeRangeSuppressed = false;
+            _aeRangeRetryDone = false;
 
             if (_running)
             {
@@ -765,6 +797,24 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             AppLog.Error("Camera",
                 $"Aucune frame depuis {silentMs} ms alors que la caméra est censée tourner → récupération");
+
+            // Seconde chance avant de relancer à l'identique : une plage AE imposée que le
+            // HAL ne peut pas honorer donne une session « configurée » mais muette. On
+            // réessaie une fois sans elle, en laissant le service choisir sa cadence.
+            if (!_highSpeed && !_appInBackground && _aeFpsRange is { } imposed && !_aeRangeRetryDone)
+            {
+                _aeRangeRetryDone = true;
+                _aeRangeSuppressed = true;
+
+                LogHub.Camera.Warn(
+                    $"Flux muet avec la plage AE imposée [{imposed.Lower}-{imposed.Upper}] : " +
+                    "nouvel essai SANS plage AE (le HAL choisira sa cadence)");
+
+                Raise("Cadence refusée par la caméra : nouvel essai en cadence automatique");
+                RecoverFromLoss($"flux muet (plage AE [{imposed.Lower}-{imposed.Upper}])");
+                return;
+            }
+
             RecoverFromLoss($"flux muet ({silentMs} ms)");
         }
 
@@ -870,6 +920,9 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             _encodeWidth = _captureWidth;
             _encodeHeight = _captureHeight;
+
+            // Débit réel de la taille retenue : sert à plafonner la cadence demandée.
+            _maxNormalFps = ReadMaxFrameRateForCaptureSize();
 
             if (_requestedFps <= 30)
             {
@@ -982,6 +1035,47 @@ namespace Delay_Cam.Platforms.Android.Camera
                     $"Négociation de la taille de capture impossible ({ex.Message}) : " +
                     $"repli sur {DelayCamSettings.CaptureWidth}x{DelayCamSettings.CaptureHeight}");
                 return (DelayCamSettings.CaptureWidth, DelayCamSettings.CaptureHeight);
+            }
+        }
+
+        /// <summary>
+        /// Cadence maximale que la taille de capture retenue sait tenir en session normale,
+        /// lue via <c>getOutputMinFrameDuration</c>.
+        ///
+        /// Les plages AE ne suffisent pas : un HAL peut annoncer [15-60] pour un capteur
+        /// qui ne tient 60 fps qu'en 720p. Appliquer [60,60] sur une taille qui ne le tient
+        /// pas donne une session acceptée… puis zéro image (aperçu violet).
+        /// </summary>
+        private int ReadMaxFrameRateForCaptureSize()
+        {
+            try
+            {
+                if (_captureWidth <= 1 || _captureHeight <= 1) return 0;
+
+                var map = _characteristics?.Get(CameraCharacteristics.ScalerStreamConfigurationMap)
+                    as global::Android.Hardware.Camera2.Params.StreamConfigurationMap;
+
+                if (map == null) return 0;
+
+                long minDurationNs = map.GetOutputMinFrameDuration(
+                    (int)global::Android.Graphics.ImageFormatType.Yuv420888,
+                    new global::Android.Util.Size(_captureWidth, _captureHeight));
+
+                if (minDurationNs <= 0) return 0;
+
+                int fps = (int)Math.Round(1_000_000_000d / minDurationNs);
+                fps = Math.Clamp(fps, 1, 480);
+
+                AppLog.Info("Camera",
+                    $"Débit de la taille {_captureWidth}x{_captureHeight} : {fps} fps max " +
+                    $"(frame minimale {minDurationNs / 1000} µs)");
+
+                return fps;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Camera", $"Durée minimale de frame illisible : {ex.Message}");
+                return 0;
             }
         }
 
@@ -1219,6 +1313,39 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 _aeFpsRanges.AddRange(ranges);
 
+                // Plafond réel : min(plage AE annoncée, débit de la taille de capture).
+                int aemax = ranges.Max(range => range.Upper);
+                int limit = _maxNormalFps > 0 ? Math.Min(aemax, _maxNormalFps) : aemax;
+
+                if (_requestedFps > limit)
+                {
+                    int wanted = _requestedFps;
+
+                    AppLog.Warn("Camera",
+                        $"{wanted} fps demandés mais la session normale plafonne à {limit} fps " +
+                        $"(plages AE jusqu'à {aemax} fps, taille {_captureWidth}x{_captureHeight}" +
+                        (_maxNormalFps > 0 ? $" limitée à {_maxNormalFps} fps" : string.Empty) +
+                        ") → capture à " + limit + " fps");
+
+                    _requestedFps = limit;
+                    CaptureFpsAdjusted?.Invoke(this, limit);
+                    Raise($"{wanted} fps indisponibles : capture à {limit} fps");
+                }
+
+                if (_aeRangeSuppressed)
+                {
+                    // Une plage AE imposée a déjà donné une session muette : on laisse le
+                    // HAL choisir la cadence plutôt que de reproduire le même échec.
+                    _aeFpsRange = null;
+
+                    AppLog.Warn("Camera",
+                        "Plage AE volontairement non imposée (échec de flux précédent) : " +
+                        "le HAL choisit lui-même la cadence");
+
+                    UpdateMaxSupportedFps();
+                    return;
+                }
+
                 var match = ranges
                     .Where(range => range.Lower <= _requestedFps && range.Upper >= _requestedFps)
                     .OrderBy(range => range.Upper - range.Lower)
@@ -1232,19 +1359,26 @@ namespace Delay_Cam.Platforms.Android.Camera
                 }
                 else
                 {
-                    // Repli : la plage la plus élevée disponible. Ne PAS laisser la clé
-                    // non renseignée (le matériel retomberait sur ~15 fps).
+                    // Repli : la plage la plus élevée **sous le plafond réel**. Prendre
+                    // aveuglément la plus élevée annoncée était la cause d'un flux muet
+                    // (ex. [60,60] imposé à une taille qui ne tient que 30 fps).
                     var fallback = ranges
+                        .Where(range => range.Upper <= limit)
                         .OrderByDescending(range => range.Upper)
                         .ThenByDescending(range => range.Lower)
                         .FirstOrDefault();
+
+                    if (fallback.Upper <= 0)
+                    {
+                        fallback = ranges.OrderBy(range => range.Upper).First();
+                    }
 
                     if (fallback.Upper > 0)
                     {
                         _aeFpsRange = fallback;
                         AppLog.Warn("Camera",
-                            $"Aucune plage AE ne contient {_requestedFps} fps → repli sur " +
-                            $"[{fallback.Lower}-{fallback.Upper}] (cadence réelle limitée par le matériel)");
+                            $"Aucune plage AE ne contient exactement {_requestedFps} fps → repli sur " +
+                            $"[{fallback.Lower}-{fallback.Upper}] (plafond {limit} fps)");
                     }
                     else
                     {
@@ -1455,6 +1589,9 @@ namespace Delay_Cam.Platforms.Android.Camera
                 // la dorsale ne serait jamais tentée en 120/240 fps.
                 _requestedFps = Math.Clamp(DesiredCaptureFps, 15, 240);
                 _highSpeedUnsupported = false;
+                _aeRangeSuppressed = false;
+                _aeRangeRetryDone = false;
+                _maxNormalFps = 0;
             }
 
             var orientation = characteristics.Get(CameraCharacteristics.SensorOrientation) as Java.Lang.Integer;

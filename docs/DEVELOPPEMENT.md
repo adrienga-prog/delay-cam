@@ -90,12 +90,42 @@ Conséquences :
 Le sélecteur de FPS reste un choix « demandé » ; la cadence **réellement** obtenue
 est visible dans le heartbeat (`capture=60` par battement de 2 s = 30 fps).
 
+### Plafond réel : le piège du couple (taille, plage AE)
+
+Une plage AE annoncée (`CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES`) ne prouve rien :
+sur beaucoup de HAL constructeur, `[15-60]` n'est tenable qu'en 720p. Imposer
+`[60,60]` à une taille qui ne le tient pas donne le pire des cas : la session est
+**acceptée**, aucune erreur n'est remontée, et le HAL ne livre **aucune image**
+(aperçu violet + « Aucune image reçue de la caméra »), jusqu'à ce que le chien de
+garde relance cinq fois et déclare la caméra indisponible.
+
+C'est exactement ce qui se passait en demandant 240 fps sur la caméra frontale du
+Pura : le capteur annonce de la haute cadence, le chemin contraint échoue, on
+retombe en session normale **en gardant 240 comme cadence demandée**, puis on
+applique la plage AE la plus élevée annoncée. Seul le 30 fps fonctionnait.
+
+Trois garde-fous, dans `CameraEngine` :
+
+| Garde-fou | Rôle |
+|---|---|
+| `ReadMaxFrameRateForCaptureSize()` | plafonne la cadence à `1 / getOutputMinFrameDuration(YUV, taille retenue)` : c'est le débit **réel** de la taille choisie |
+| `UpdateMaxSupportedFps()` | après un refus du HAL, la haute cadence n'est plus comptée comme « tenable » → `MaxSupportedFps` retombe à 30/60 et le sélecteur grise 60/120/240 |
+| repli « sans plage AE » | si le flux reste muet avec une plage imposée, un seul nouvel essai **sans** la clé AE (le HAL choisit), au lieu de relancer à l'identique |
+
+Ordre de lecture dans `camera.log` pour ce cas :
+
+```
+Débit de la taille 1920x1080 : 30 fps max (frame minimale 33333 µs)
+240 fps demandés mais la session normale plafonne à 30 fps (…) → capture à 30 fps
+```
+
 ## Limites connues
 
 - Le ralenti (120/240 fps) dépend du matériel : une session Camera2 « normale »
-  plafonne autour de 30-60 fps. Le FPS de capture demandé est donc borné
-  (`CameraEngine.SetCaptureFps`) et journalisé ; la capture haut débit exigerait une
-  `ConstrainedHighSpeedCaptureSession` (à ajouter si nécessaire).
+  plafonne autour de 30-60 fps. Le FPS de capture demandé est donc borné par le
+  débit réel de la taille retenue (`CameraEngine.ReadMaxFrameRateForCaptureSize`)
+  et journalisé ; au-delà, il faut une `ConstrainedHighSpeedCaptureSession`, que
+  certains HAL constructeur refusent (voir ci-dessus).
 - La matrice couleur du shader suppose du BT.601 « video range » (sortie Camera2
   standard). Sur un appareil qui fournit du full range, l'image paraîtrait délavée.
 - L'aperçu n'est pas miroité pour la caméra frontale (cohérent avec le fichier
