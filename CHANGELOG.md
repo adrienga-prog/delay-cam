@@ -23,6 +23,37 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule caméra :
 `versionCode` **1000**.
 
+### Ajouté — journaux cloisonnés par domaine + journal `camera.log` détaillé
+- Chaque lancement crée désormais **un dossier de session**
+  (`Logs/delaycam_AAAAMMJJ_HHMMSS/`, 15 conservés) contenant **un fichier par
+  domaine** : `application.log` (tout, chronologie), `camera.log`, `preview.log`,
+  `enregistrement.log`, `stockage.log`, `interface.log`. Un fichier n'apparaît
+  qu'à sa première ligne.
+- Routage **sans toucher l'existant** : `LogDomains.FromCategory` mappe les
+  catégories historiques (`AppLog.Info("Camera", …)` → `camera.log`), et le nouveau
+  `LogHub.Camera` / `.Preview` / `.Recording` / `.Storage` / `.Ui` permet un choix
+  explicite. Toujours un seul thread d'écriture (aucun I/O sur les threads caméra
+  et GL), et `application.log` conserve la chronologie complète pour corréler.
+- `CameraDiagnostics` (nouveau) alimente `camera.log` avec : **inventaire** des
+  caméras (face, niveau matériel, capteurs physiques), **identité de l'objectif**
+  à chaque ouverture (orientation, taille active, focales, ouvertures, plage de
+  zoom, focales de chaque capteur physique), **dump complet des clés de la requête
+  de capture**, puis un suivi continu du capteur.
+- **Suivi détaillé** : pulsation toutes les ~10 s au niveau Info (cadence, buffer,
+  état AE/AF/AWB, ISO, temps d'exposition, état mécanique de l'objectif, capteur
+  physique actif) — donc présente en production, et `Objectif physique actif : N`
+  à chaque bascule décidée par le HAL pendant un zoom.
+- **Erreurs du HAL enfin visibles** via `CaptureCallback` (qui n'était pas branché,
+  `null` était passé à `SetRepeatingRequest`) : `OnCaptureFailed` (requête rejetée
+  + raison/séquence/image), `OnCaptureBufferLost` (image perdue), `OnCaptureSequenceAborted`,
+  code d'erreur du périphérique accompagné de sa cause probable, et exception du
+  thread caméra avec pile complète.
+- Menu Diagnostic : nouvelle entrée **Partager le journal caméra** (le plus utile
+  à transmettre) ; *Partager le journal complet* envoie `application.log`, et
+  *Infos version* affiche le dossier de session et la liste des fichiers.
+- `docs/DEVELOPPEMENT.md` : section des journaux réécrite (structure du dossier,
+  rôle de chaque fichier, contenu de `camera.log`, ordre de lecture d'un écran noir).
+
 ### Corrigé (critique) — haute cadence refusée : aperçu violet + « Surface size … »
 - Symptôme : sur une caméra dont la liste haute cadence ne contient que `1920x1080`,
   choisir 60/120/240 fps affichait un aperçu violet coupé et l'erreur

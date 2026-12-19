@@ -1,6 +1,7 @@
 ﻿using Android.Hardware.Camera2;
 using Android.Media;
 using Delay_Cam.Services;
+using Delay_Cam.Services.Logging;
 using AndroidBuild = Android.OS.Build;
 using AndroidImage = Android.Media.Image;
 using AndroidSurface = Android.Views.Surface;
@@ -105,6 +106,16 @@ namespace Delay_Cam.Platforms.Android.Camera
         private double _measuredFps;
         private int _recordCopyLogs;
 
+        // --- Journal caméra : suivi du capteur, sans allocation par frame ---
+        private readonly CameraDiagnostics.SensorSnapshot _probe = new();
+        private readonly CameraCaptureSession.CaptureCallback _captureCallback;
+        private string? _activePhysicalId;
+        private int _pulseTicks;
+        private int _probeTicks;
+        private int _bufferLostCount;
+        private int _captureFailedCount;
+        private static bool _inventoryLogged;
+
         /// <summary>
         /// Tampon de lecture d'un plan entier de l'image caméra (un seul accès JNI par
         /// plan au lieu d'un par ligne, qui coûtait ~700 ms par frame 720p).
@@ -127,6 +138,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             _context = context;
             _ring = new DelayFrameRing(DelayCamSettings.RingCapacity, DelayCamSettings.PreviewFrameBytes);
             Stats = new PipelineStats(DelayCamSettings.RingCapacity);
+            _captureCallback = new CaptureProbeCallback(this);
         }
 
         /// <summary>Compteurs partagés avec le rendu OpenGL (heartbeat de diagnostic).</summary>
@@ -485,7 +497,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                     if (_session == null || _previewRequestBuilder == null) return;
 
                     ApplyZoom(_previewRequestBuilder);
-                    _session.SetRepeatingRequest(_previewRequestBuilder.Build()!, null, _cameraHandler);
+                    _session.SetRepeatingRequest(_previewRequestBuilder.Build()!, _captureCallback, _cameraHandler);
                 }
                 catch (Exception ex)
                 {
@@ -570,6 +582,9 @@ namespace Delay_Cam.Platforms.Android.Camera
         private void StartCore()
         {
             if (_running) return;
+
+            LogHub.Camera.Section($"OUVERTURE — caméra demandée : {_preferredCameraId ?? "automatique"}, " +
+                                  $"cadence {_requestedFps} fps");
 
             try
             {
@@ -709,6 +724,16 @@ namespace Delay_Cam.Platforms.Android.Camera
             if (AppLog.IsDebugEnabled)
             {
                 AppLog.Debug("Heartbeat", Stats.SnapshotAndDescribe());
+            }
+
+            // Pulsation écrite en production (une ligne toutes les ~10 s dans camera.log) :
+            // c'est la piste principale quand la caméra « plante de temps en temps »,
+            // car elle montre l'état réel du capteur juste avant l'incident.
+            if (++_pulseTicks % 5 == 0)
+            {
+                LogHub.Camera.Info(
+                    $"Pulsation : {_measuredFps:0.0} i/s, buffer {_ring.Count}/{DelayCamSettings.RingCapacity}, " +
+                    $"frames {_framesReceived}, mode {(_highSpeed ? "haute cadence" : "normal")} · {_probe.Describe()}");
             }
 
             if (_highSpeed)
@@ -1335,6 +1360,12 @@ namespace Delay_Cam.Platforms.Android.Camera
                 return false;
             }
 
+            if (!_inventoryLogged)
+            {
+                _inventoryLogged = true;
+                CameraDiagnostics.LogInventory(manager);
+            }
+
             var candidates = new List<(string Id, CameraCharacteristics Characteristics, bool IsFront, bool SupportsFps)>();
 
             foreach (var id in ids)
@@ -1438,6 +1469,13 @@ namespace Delay_Cam.Platforms.Android.Camera
                 $"face={(IsFrontFacing ? "frontale" : "arrière")}, " +
                 $"orientation capteur={SensorOrientation}° (correction d'aperçu {PreviewRotationOffset}°)");
 
+            // Identité complète de l'objectif (capteurs physiques, focales, niveaux).
+            CameraDiagnostics.LogLensIdentity(
+                manager,
+                cameraId,
+                characteristics,
+                cameraChanged ? "changement de caméra" : "ouverture");
+
             if (cameraChanged)
             {
                 CameraChanged?.Invoke(this, EventArgs.Empty);
@@ -1482,6 +1520,13 @@ namespace Delay_Cam.Platforms.Android.Camera
                 AppLog.Info("Camera",
                     $"Zoom : plage {_minZoom:0.0}-{_maxZoom:0.0}× " +
                     (_useZoomRatio ? "(zoomRatio, caméra logique)" : "(recadrage capteur)"));
+
+                if (_activeArraySize != null)
+                {
+                    LogHub.Camera.Info(
+                        $"Recadrage possible : matrice active {_activeArraySize.Width}x{_activeArraySize.Height} " +
+                        $"(zoom numérique max {_maxZoom:0.0}×)");
+                }
             }
             catch (Exception ex)
             {
@@ -1602,7 +1647,10 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _ => $"Erreur caméra : {error}"
             };
 
-            AppLog.Error("Camera", $"{message} (code {error})");
+            LogHub.Camera.Error(
+                $"{message} (code {error}) — cause probable : {CameraDiagnostics.DescribeCameraError(error)}. " +
+                $"Caméra {_cameraId ?? "?"}, face {(IsFrontFacing ? "frontale" : "arrière")}, " +
+                $"mode {(_highSpeed ? "haute cadence" : "normal")}");
             Raise(message);
 
             _running = false;
@@ -1772,11 +1820,16 @@ namespace Delay_Cam.Platforms.Android.Camera
                 // d'en reconstruire une (AE/AF compris) à chaque mouvement de doigt.
                 _previewRequestBuilder = request;
 
-                session.SetRepeatingRequest(request.Build()!, null, _cameraHandler);
+                // Le callback alimente le journal caméra (erreurs du HAL, objectif actif,
+                // état AE/AF) : sans lui, un échec de capture restait totalement muet.
+                session.SetRepeatingRequest(request.Build()!, _captureCallback, _cameraHandler);
 
                 AppLog.Info("Camera",
                     "Capture continue démarrée" +
                     (_aeFpsRange is { } applied ? $" (AE [{applied.Lower}-{applied.Upper}])" : " (AE par défaut)"));
+
+                // Référence de diagnostic : tous les réglages réellement envoyés au HAL.
+                CameraDiagnostics.LogRequestSettings(request, "Réglages de la requête d'aperçu");
             }
             catch (Exception ex)
             {
@@ -1836,6 +1889,10 @@ namespace Delay_Cam.Platforms.Android.Camera
                 request.Set(
                     CaptureRequest.ControlVideoStabilizationMode!,
                     Java.Lang.Integer.ValueOf((int)ControlVideoStabilizationMode.Off));
+
+                // Même référence de diagnostic que pour l'aperçu : ce qui part réellement
+                // dans la session contrainte (plage AE exacte, stabilisation désactivée).
+                CameraDiagnostics.LogRequestSettings(request, "Réglages de la requête haute cadence");
 
 #pragma warning disable CA1416 // API 23 : garanti par la session contrainte
                 var burst = highSpeedSession.CreateHighSpeedRequestList(request.Build()!);
@@ -2065,6 +2122,9 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
             catch (Exception ex)
             {
+                LogHub.Camera.Error(
+                    $"Exception pendant le traitement d'une frame (thread caméra, mode " +
+                    $"{(_highSpeed ? "haute cadence" : "normal")})", ex);
                 Raise($"Erreur capture : {ex.Message}");
             }
             finally
@@ -2200,6 +2260,65 @@ namespace Delay_Cam.Platforms.Android.Camera
             base.Dispose(disposing);
         }
 
+        // ------------------------------------------------ retour du capteur (journal)
+
+        /// <summary>
+        /// Appelé à chaque résultat de capture (thread caméra). Coût maîtrisé : on ne lit
+        /// que quelques entiers, et l'on n'écrit qu'au changement d'objectif physique ou
+        /// à la cadence de la pulsation périodique.
+        /// </summary>
+        internal void OnCaptureProbe(CaptureResult? result)
+        {
+            if (result == null) return;
+
+            CameraDiagnostics.ReadSnapshot(result, _probe);
+
+            string? physicalId = _probe.PhysicalId;
+            if (!string.IsNullOrEmpty(physicalId) && physicalId != _activePhysicalId)
+            {
+                _activePhysicalId = physicalId;
+                LogHub.Camera.Info(
+                    $"Objectif physique actif : {physicalId} (facteur demandé {_zoomRatio:0.0}×) — " +
+                    "le HAL a changé d'objectif");
+            }
+
+            if (CameraDiagnostics.Log.IsDebugEnabled && ++_probeTicks % 60 == 0)
+            {
+                CameraDiagnostics.LogResultSnapshot(result, "résultat capteur");
+            }
+        }
+
+        /// <summary>Une requête de capture a été rejetée par le HAL (jamais silencieux).</summary>
+        internal void OnCaptureRejected(CaptureFailure? failure)
+        {
+            int count = ++_captureFailedCount;
+            if (count > 5 && count % 30 != 0) return;
+
+            LogHub.Camera.Error(
+                $"Requête de capture rejetée (#{count}) : " +
+                (failure != null
+                    ? CameraDiagnostics.DescribeCaptureFailure(failure)
+                    : "aucun détail fourni par le HAL"));
+        }
+
+        /// <summary>Image perdue : le HAL n'a pas trouvé de buffer libre (saturation).</summary>
+        internal void OnCaptureBufferLost(long frameNumber)
+        {
+            int count = ++_bufferLostCount;
+            if (count > 5 && count % 30 != 0) return;
+
+            LogHub.Camera.Warn(
+                $"Image perdue côté HAL (#{count}, image {frameNumber}) : aucun buffer disponible " +
+                "→ thread caméra saturé ou ImageReader trop court");
+        }
+
+        /// <summary>Séquence avortée : le HAL a interrompu les requêtes (souvent avant une erreur).</summary>
+        internal void OnCaptureSequenceAborted(int sequenceId)
+        {
+            LogHub.Camera.Warn(
+                $"Séquence de capture {sequenceId} avortée par le HAL (session interrompue)");
+        }
+
         private sealed class FrameListener(CameraEngine engine)
             : Java.Lang.Object, ImageReader.IOnImageAvailableListener
         {
@@ -2251,6 +2370,33 @@ namespace Delay_Cam.Platforms.Android.Camera
             public override void OnConfigured(CameraCaptureSession session) => engine.OnSessionConfigured(session);
 
             public override void OnConfigureFailed(CameraCaptureSession session) => engine.OnSessionConfigureFailed();
+        }
+
+        /// <summary>
+        /// Retour du HAL sur chaque requête : c'est ici que se voient les échecs silencieux
+        /// (requête rejetée, image perdue, séquence avortée) et le changement d'objectif.
+        /// </summary>
+        private sealed class CaptureProbeCallback(CameraEngine engine) : CameraCaptureSession.CaptureCallback
+        {
+            public override void OnCaptureCompleted(
+                CameraCaptureSession? session,
+                CaptureRequest? request,
+                TotalCaptureResult? result) => engine.OnCaptureProbe(result);
+
+            public override void OnCaptureFailed(
+                CameraCaptureSession? session,
+                CaptureRequest? request,
+                CaptureFailure? failure) => engine.OnCaptureRejected(failure);
+
+            public override void OnCaptureBufferLost(
+                CameraCaptureSession? session,
+                CaptureRequest? request,
+                AndroidSurface? surface,
+                long frameNumber) => engine.OnCaptureBufferLost(frameNumber);
+
+            public override void OnCaptureSequenceAborted(
+                CameraCaptureSession? session,
+                int sequenceId) => engine.OnCaptureSequenceAborted(sequenceId);
         }
 
         private sealed class HandlerExecutor(global::Android.OS.Handler handler)

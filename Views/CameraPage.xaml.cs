@@ -454,7 +454,8 @@ namespace Delay_Cam.Views
         {
             const string showAction = "Afficher les dernières lignes";
             const string copyAction = "Copier les logs";
-            const string shareAction = "Partager le fichier de log";
+            const string shareCameraAction = "Partager le journal caméra";
+            const string shareAction = "Partager le journal complet";
             const string rotate0 = "Rotation aperçu : 0°";
             const string rotate90 = "Rotation aperçu : 90°";
             const string rotate180 = "Rotation aperçu : 180°";
@@ -463,7 +464,8 @@ namespace Delay_Cam.Views
 
             string choice = await DisplayActionSheetAsync(
                 "Diagnostic", "Annuler", null,
-                rotate0, rotate90, rotate180, rotate270, showAction, copyAction, shareAction, infoAction);
+                rotate0, rotate90, rotate180, rotate270, showAction, copyAction,
+                shareCameraAction, shareAction, infoAction);
 
             try
             {
@@ -501,6 +503,28 @@ namespace Delay_Cam.Views
                         UpdateStatus("Logs copiés dans le presse-papiers", autoClear: true);
                         break;
 
+                    case shareCameraAction:
+                        // Le journal caméra est le plus utile à transmettre : objectif,
+                        // réglages de la requête et erreurs du HAL y sont regroupés.
+                        AppLog.Flush();
+                        string cameraFile = LogService.CameraLogFile;
+                        if (File.Exists(cameraFile))
+                        {
+                            await Share.Default.RequestAsync(new ShareFileRequest
+                            {
+                                Title = "Journal caméra GalliDelay Cam",
+                                File = new ShareFile(cameraFile)
+                            });
+                        }
+                        else
+                        {
+                            await DisplayAlertAsync(
+                                "Logs",
+                                $"Aucune activité caméra journalisée pour l'instant.\n\nAttendu :\n{cameraFile}",
+                                "OK");
+                        }
+                        break;
+
                     case shareAction:
                         AppLog.Flush();
                         string? file = AppLog.SessionFile;
@@ -508,7 +532,7 @@ namespace Delay_Cam.Views
                         {
                             await Share.Default.RequestAsync(new ShareFileRequest
                             {
-                                Title = "Journal GalliDelay Cam",
+                                Title = "Journal complet GalliDelay Cam",
                                 File = new ShareFile(file)
                             });
                         }
@@ -523,7 +547,9 @@ namespace Delay_Cam.Views
                             "GalliDelay Cam",
                             $"Version {AppInfo.Current.VersionString} (build {AppInfo.Current.BuildString})\n" +
                             $"Délai max : {CameraView.MaxDelaySeconds} s\n\n" +
-                            $"Journal :\n{AppLog.SessionFile}",
+                            $"Dossier de session :\n{AppLog.SessionDirectory}\n\n" +
+                            "Fichiers : application.log (tout), camera.log, preview.log,\n" +
+                            "enregistrement.log, stockage.log, interface.log",
                             "OK");
                         break;
                 }

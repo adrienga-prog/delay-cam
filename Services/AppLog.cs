@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.Diagnostics;
+using Delay_Cam.Services.Logging;
 
 #if ANDROID
 using AndroidLog = Android.Util.Log;
@@ -31,16 +32,32 @@ namespace Delay_Cam.Services
     /// </summary>
     public static class AppLog
     {
-        private const int RingCapacity = 3000;
+        private const int RingCapacity = 4000;
+
+        /// <summary>Nombre de dossiers de session conservés dans le dossier <c>Logs</c>.</summary>
+        private const int KeepSessions = 15;
+
+        /// <summary>Anciens fichiers plats (avant le découpage par domaine) conservés.</summary>
+        private const int KeepLegacyFiles = 10;
 
         /// <summary>Motif de recherche logcat : <c>adb logcat -s DelayCam:*</c></summary>
         public const string LogcatTag = "DelayCam";
 
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
-        private static readonly ConcurrentQueue<string> Pending = new();
+
+        /// <summary>
+        /// File d'écriture : chaque entrée porte son **domaine**, donc son fichier cible.
+        /// <see cref="LogDomain.App"/> reçoit toutes les lignes, les autres domaines
+        /// reçoivent leur sous-ensemble (cloisonnement).
+        /// </summary>
+        private static readonly ConcurrentQueue<(LogDomain Domain, string Line)> Pending = new();
+
         private static readonly Queue<string> Ring = new(RingCapacity);
         private static readonly object RingLock = new();
         private static readonly object FlushLock = new();
+
+        /// <summary>Fichiers ouverts, par domaine (ouverts au premier usage).</summary>
+        private static readonly Dictionary<LogDomain, StreamWriter> Writers = new();
 
         private static readonly LogLevel MinimumLevel =
 #if DEBUG
@@ -58,14 +75,27 @@ namespace Delay_Cam.Services
         public static bool IsDebugEnabled => MinimumLevel <= LogLevel.Debug;
 
         private static string? _directory;
-        private static string? _sessionFile;
+        private static string? _sessionDirectory;
+        private static string? _appFile;
         private static Thread? _writer;
         private static volatile bool _running;
         private static int _initialized;
 
+        /// <summary>Racine des journaux (<c>…/files/DelayCam/Logs</c>).</summary>
         public static string DirectoryPath => _directory ?? "(non initialisé)";
 
-        public static string? SessionFile => _sessionFile;
+        /// <summary>Dossier de la session courante (contient un fichier par domaine).</summary>
+        public static string SessionDirectory => _sessionDirectory ?? "(non initialisé)";
+
+        /// <summary>Chronologie complète de la session (<c>application.log</c>).</summary>
+        public static string? SessionFile => _appFile;
+
+        /// <summary>
+        /// Chemin du fichier d'un domaine (ex. <c>camera.log</c>) : il n'existe qu'à partir
+        /// de la première ligne écrite dans ce domaine.
+        /// </summary>
+        public static string GetFile(LogDomain domain) =>
+            Path.Combine(_sessionDirectory ?? DirectoryPath, LogDomains.FileName(domain));
 
         public static void Initialize(string prefix = "delaycam")
         {
@@ -77,7 +107,10 @@ namespace Delay_Cam.Services
                 Directory.CreateDirectory(_directory);
                 DeleteOldSessions(_directory);
 
-                _sessionFile = Path.Combine(_directory, $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss}.log");
+                _sessionDirectory = Path.Combine(_directory, $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss}");
+                Directory.CreateDirectory(_sessionDirectory);
+
+                _appFile = GetFile(LogDomain.App);
 
                 _running = true;
                 _writer = new Thread(WriterLoop)
@@ -87,7 +120,17 @@ namespace Delay_Cam.Services
                 };
                 _writer.Start();
 
-                Info("AppLog", $"Session de journalisation : {_sessionFile}");
+                Info("AppLog", $"Session de journalisation : {_sessionDirectory}");
+                Info("AppLog",
+                    "Fichiers : " + string.Join(", ", new[]
+                    {
+                        LogDomains.FileName(LogDomain.App),
+                        LogDomains.FileName(LogDomain.Camera),
+                        LogDomains.FileName(LogDomain.Preview),
+                        LogDomains.FileName(LogDomain.Recording),
+                        LogDomains.FileName(LogDomain.Storage),
+                        LogDomains.FileName(LogDomain.Ui)
+                    }) + " (un fichier n'apparaît qu'à sa première ligne)");
             }
             catch (Exception ex)
             {
@@ -106,10 +149,18 @@ namespace Delay_Cam.Services
         public static void Critical(string category, string message, Exception? exception = null) =>
             Write(LogLevel.Critical, category, message, exception);
 
-        public static void Write(LogLevel level, string category, string message, Exception? exception = null)
+        public static void Write(
+            LogLevel level,
+            string category,
+            string message,
+            Exception? exception = null,
+            LogDomain? domain = null)
         {
             if (level < MinimumLevel) return;
             if (_initialized == 0) Initialize();
+
+            // Domaine explicite (LogHub) ou déduit de la catégorie historique.
+            var target = domain ?? LogDomains.FromCategory(category);
 
             string? threadName = Thread.CurrentThread.Name;
             if (string.IsNullOrEmpty(threadName)) threadName = $"thr{Environment.CurrentManagedThreadId}";
@@ -124,7 +175,14 @@ namespace Delay_Cam.Services
             }
 
             AddToRing(line);
-            Pending.Enqueue(line);
+
+            // application.log reçoit TOUT (chronologie) ; le fichier du domaine reçoit
+            // son sous-ensemble (cloisonnement).
+            Pending.Enqueue((LogDomain.App, line));
+            if (target != LogDomain.App)
+            {
+                Pending.Enqueue((target, line));
+            }
 
             System.Diagnostics.Debug.WriteLine(line);
 
@@ -162,28 +220,15 @@ namespace Delay_Cam.Services
             }
         }
 
-        /// <summary>Vide la file vers le fichier de façon synchrone (crash, partage).</summary>
+        /// <summary>Vide la file vers les fichiers de façon synchrone (crash, partage).</summary>
         public static void Flush()
         {
-            if (_sessionFile == null) return;
+            if (_sessionDirectory == null) return;
 
             lock (FlushLock)
             {
-                try
-                {
-                    using var stream = new FileStream(
-                        _sessionFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-                    using var writer = new StreamWriter(stream);
-
-                    while (Pending.TryDequeue(out var line))
-                    {
-                        writer.WriteLine(line);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"AppLog flush impossible : {ex.Message}");
-                }
+                DrainPending();
+                FlushWriters();
             }
         }
 
@@ -258,12 +303,20 @@ namespace Delay_Cam.Services
         {
             try
             {
-                var oldFiles = new DirectoryInfo(directory)
-                    .GetFiles("*.log")
-                    .OrderByDescending(file => file.LastWriteTimeUtc)
-                    .Skip(20);
+                var root = new DirectoryInfo(directory);
 
-                foreach (var file in oldFiles)
+                // Nouvelle disposition : un dossier par session (un fichier par domaine).
+                foreach (var old in root.GetDirectories()
+                             .OrderByDescending(dir => dir.Name)
+                             .Skip(KeepSessions))
+                {
+                    try { old.Delete(recursive: true); } catch { }
+                }
+
+                // Ancienne disposition : un fichier plat par session.
+                foreach (var file in root.GetFiles("*.log")
+                             .OrderByDescending(file => file.LastWriteTimeUtc)
+                             .Skip(KeepLegacyFiles))
                 {
                     try { file.Delete(); } catch { }
                 }
@@ -282,40 +335,104 @@ namespace Delay_Cam.Services
 
         private static void WriterLoop()
         {
-            StreamWriter? writer = null;
-
             try
             {
-                writer = new StreamWriter(_sessionFile!, append: true) { AutoFlush = false };
-
                 while (_running || !Pending.IsEmpty)
                 {
-                    bool wrote = false;
-
-                    while (Pending.TryDequeue(out var line))
+                    lock (FlushLock)
                     {
-                        writer.WriteLine(line);
-                        wrote = true;
+                        DrainPending();
+                        FlushWriters();
                     }
 
-                    if (wrote) writer.Flush();
-
                     Thread.Sleep(200);
+                }
+
+                // Vidage final : plus rien ne doit rester en mémoire.
+                lock (FlushLock)
+                {
+                    DrainPending();
+                    FlushWriters();
+                    CloseWriters();
                 }
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"AppLog writer arrêté : {ex.Message}");
             }
-            finally
+        }
+
+        /// <summary>
+        /// Écrit tout ce qui est en file dans les fichiers concernés.
+        /// **L'appelant doit tenir <see cref="FlushLock"/>** (le writer et Flush partagent
+        /// les mêmes flux).
+        /// </summary>
+        private static void DrainPending()
+        {
+            while (Pending.TryDequeue(out var entry))
+            {
+                var writer = EnsureWriter(entry.Domain);
+                if (writer == null) continue;
+
+                try
+                {
+                    writer.WriteLine(entry.Line);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"AppLog écriture impossible ({entry.Domain}) : {ex.Message}");
+                }
+            }
+        }
+
+        /// <summary>Ouvre (à la demande) le fichier d'un domaine. Appelant : sous verrou.</summary>
+        private static StreamWriter? EnsureWriter(LogDomain domain)
+        {
+            if (Writers.TryGetValue(domain, out var existing)) return existing;
+            if (_sessionDirectory == null) return null;
+
+            try
+            {
+                var path = Path.Combine(_sessionDirectory, LogDomains.FileName(domain));
+                var writer = new StreamWriter(
+                    new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                {
+                    AutoFlush = false
+                };
+
+                Writers[domain] = writer;
+                return writer;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"AppLog ouverture impossible ({domain}) : {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>Appelant : sous verrou.</summary>
+        private static void FlushWriters()
+        {
+            foreach (var writer in Writers.Values)
+            {
+                try { writer.Flush(); } catch { }
+            }
+        }
+
+        /// <summary>Appelant : sous verrou.</summary>
+        private static void CloseWriters()
+        {
+            foreach (var writer in Writers.Values)
             {
                 try
                 {
-                    writer?.Flush();
-                    writer?.Dispose();
+                    writer.Flush();
+                    writer.Dispose();
                 }
                 catch { }
             }
+
+            Writers.Clear();
         }
     }
 }

@@ -106,34 +106,113 @@ est visible dans le heartbeat (`capture=60` par battement de 2 s = 30 fps).
 
 ## Diagnostic (journaux)
 
-Trois façons de récupérer le journal :
+### Dossier de session, un fichier par domaine
+
+Chaque lancement crée **un dossier** dans
+`Android/data/<applicationId>/files/DelayCam/Logs/delaycam_AAAAMMJJ_HHMMSS/`
+(visible en USB/MTP ; les 15 dernières sessions sont conservées), contenant un
+fichier **par domaine** :
+
+| Fichier | Contenu |
+|---|---|
+| `application.log` | **tout**, dans l'ordre chronologique (référence pour corréler deux domaines) |
+| `camera.log` | Camera2 : objectif, session, requêtes, résultats du capteur, erreurs du HAL |
+| `preview.log` | rendu OpenGL, SurfaceTexture, cadence d'affichage |
+| `enregistrement.log` | MediaCodec / MediaMuxer |
+| `stockage.log` | fichiers, MediaStore |
+| `interface.log` | UI, cycle de vie, permissions |
+
+Un fichier n'apparaît qu'à sa **première ligne** : si `preview.log` est absent,
+c'est que le domaine n'a rien eu à dire pendant la session.
+
+Le routage se fait par domaine explicite (`LogHub.Camera.Info(…)`) ou
+automatiquement par catégorie historique (`AppLog.Info("Camera", …)` →
+`camera.log`) : aucun appel existant n'a dû être modifié.
+
+| Élément | Rôle |
+|---|---|
+| `Services/AppLog.cs` | moteur : file asynchrone, un flux par domaine, anneau mémoire, logcat |
+| `Services/Logging/LogDomain.cs` | domaines, nom de fichier, routage par catégorie |
+| `Services/Logging/LogHub.cs` | canaux `LogHub.Camera`, `.Preview`, `.Recording`, `.Storage`, `.Ui`, `.App` |
+| `Platforms/Android/Camera/CameraDiagnostics.cs` | traduction des objets du HAL en lignes lisibles |
+
+### Récupérer les journaux
 
 | Méthode | Comment |
 |---|---|
-| **Depuis l'app** | appui sur la ligne de statut → *Afficher* / *Copier* / **Partager le fichier de log** |
-| **Fichier** | `Android/data/<applicationId>/files/DelayCam/Logs/delaycam_AAAAMMJJ_HHMMSS.log` (visible en USB/MTP, ~20 dernières sessions) |
+| **Depuis l'app** | appui sur la ligne de statut → *Partager le journal caméra* / *Partager le journal complet* / *Afficher* / *Copier* |
+| **Fichier** | `…/files/DelayCam/Logs/<session>/` (15 sessions conservées) |
 | **logcat** | `adb logcat -s DelayCam:*` |
 
 Format : horodatage, temps écoulé, gravité, catégorie, thread.
 
 ```
 12:31:07.412 [+   812 ms] INFO  [Camera] (DelayCamCapture) Première frame exploitable : 1280x720, ts=812345678
-12:31:09.415 [+  2815 ms] DEBUG [Heartbeat] (thr12) capture=60 stockées=60 copieKO=0 ring=60/455 | GL ok ... | encodées=0 drops=0
+12:31:09.415 [+  2815 ms] DEBUG [Heartbeat] (thr12) capture=60 stockées=60 copieKO=0 ring=60/455
 ```
 
-Catégories : `Env`, `App`/`AppLog`, `Pipeline`, `Camera`, `Capture`, `GL`,
-`Encoder`, `Heartbeat`, `Crash`, `UI`.
+Catégories : `Env`, `App`/`AppLog`, `Lifecycle`, `Pipeline`, `Camera`, `Capture`,
+`HS`, `Heartbeat`, `GL`, `Encoder`, `Storage`, `UI`, `Crash`.
+
+### Ce que contient `camera.log`
+
+1. **Inventaire** (une fois par lancement) : caméras exposées, face, niveau
+   matériel et capteurs physiques de chacune.
+2. **Identité de l'objectif** à chaque ouverture : id, face, niveau (`FULL`,
+   `LIMITED`, `LEGACY`…), orientation du capteur, taille active, focales et
+   ouvertures, plage de zoom, puis la liste des **capteurs physiques** avec leurs
+   focales. C'est ce qui explique quel objectif travaille réellement quand on zoome :
+
+   ```
+   ===== OBJECTIF — ouverture =====
+   Caméra 0 · face arrière · niveau FULL
+   Optique : focales [4.25, 2.36] mm, ouvertures [1.8, 2.4], mise au point mini 10 dioptries
+   Caméra logique : 3 capteur(s) physique(s) → [2, 3, 4]
+     capteur 2 : focales [1.8] mm …   ← ultra grand-angle
+     capteur 3 : focales [4.25] mm …  ← grand-angle
+     capteur 4 : focales [8.1] mm …   ← téléobjectif
+   ```
+3. **Réglages de la requête** juste après le démarrage de la capture : dump de
+   **toutes les clés** envoyées au HAL (`Réglages de la requête d'aperçu : 28
+   paramètres effectifs`). C'est la référence « APN de base » : mode AE/AF/AWB,
+   plage `aeTargetFpsRange`, exposition, stabilisation, rotation, zoom.
+4. **Pulsation toutes les ~10 s**, au niveau Info donc présente en production :
+
+   ```
+   Pulsation : 29.9 i/s, buffer 455/455, frames 1820, mode normal ·
+   AE convergé · AF verrouillé net · AWB convergé · objectif stationnaire ·
+   ISO 320 · expo 16.6 ms · capteur actif 3
+   ```
+
+   C'est la piste principale pour un incident intermittent : la dernière ligne
+   avant le plantage décrit l'état exact du capteur.
+5. **Changement d'objectif** : `Objectif physique actif : 4 (facteur demandé
+   5.0×) — le HAL a changé d'objectif`, à chaque bascule décidée par le système.
+6. **Erreurs** — jamais silencieuses :
+   - `Requête de capture rejetée (#n) : raison …, séquence …, image …` ;
+   - `Image perdue côté HAL (#n, image …) : aucun buffer disponible` ;
+   - `Séquence de capture n avortée par le HAL` ;
+   - `Erreur caméra : … (code …) — cause probable : …` ;
+   - `Aucune frame depuis N ms … → récupération` (chien de garde) ;
+   - `Configuration de la session refusée` / `Exception pendant le traitement
+     d'une frame` (avec pile complète).
 
 ### Écran noir : ordre de lecture
 
-1. `Camera … Plage AE retenue` et `Capture continue démarrée` présents ?
-2. `première frame exploitable` puis `Heartbeat` `capture=30 stockées=30` → la
-   capture fonctionne, le problème est au rendu.
-3. `capture=0` → chercher `Configuration de la session refusée`, `NON supporté`,
-   `Erreur caméra` ou une ligne `Crash`.
-4. `copieKO>0` → la ligne `Capture` donne les `rowStride`/`pixelStride` réels.
-5. `Attribut de shader introuvable` / `Erreur OpenGL` → shader ou contexte.
-6. `sansFrame>0` avec `ring>0` → sélection de frame / délai incohérent.
+1. `camera.log` : `Réglages de la requête d'aperçu` présent ? Sinon la capture n'a
+   jamais démarré (voir la fin du fichier : erreur de session ou d'ouverture).
+2. `Capture continue démarrée` puis `Première frame exploitable` → la capture
+   fonctionne, le problème est au rendu (ouvrir `preview.log`).
+3. `Pulsation : … buffer 0/…, frames 0` → chercher `Configuration de la session
+   refusée`, `NON supporté`, `Erreur caméra`, `Requête de capture rejetée`.
+4. La pulsation montre `ISO 0` ou `AE inactif` en continu → le HAL ne contrôle
+   rien (mode manuel forcé, capteur occupé) : comparer avec `Réglages de la requête`.
+5. `Image perdue côté HAL` qui se répète → thread caméra saturé (copie d'image
+   trop lente, encodage lourd).
+6. `copieKO>0` (journal `application.log`) → la ligne `Capture` donne les
+   `rowStride`/`pixelStride` réels.
+7. `preview.log` : `Attribut de shader introuvable` / `Erreur OpenGL` → shader ou
+   contexte ; `sansFrame>0` avec `ring>0` → sélection de frame / délai incohérent.
 
 ### La caméra ne repart pas au retour d'arrière-plan
 
