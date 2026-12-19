@@ -15,6 +15,10 @@ namespace Delay_Cam.Views
     {
         private bool _isRunning;
         private int _delayedModeGeneration;
+
+        private float _pinchStartZoom = 1f;
+        private float _lastZoomSent = 1f;
+        private DateTime _lastZoomSentAt = DateTime.MinValue;
         private int _delaySeconds = 5;
         private int _previousDelay = 5;
 
@@ -67,10 +71,9 @@ namespace Delay_Cam.Views
         }
 
         /// <summary>
-        /// Borne le curseur de zoom à ce que la caméra active expose. Sur une caméra
-        /// logique (plusieurs objectifs arrière), le facteur pilote le changement
-        /// d'objectif : c'est le système qui choisit l'ultra grand-angle, le grand-angle
-        /// ou le téléobjectif, comme l'application photo native.
+        /// Configure le ruban gradué selon la plage exposée par la caméra active (relue à
+        /// chaque changement de capteur). Le zoom se pilote **uniquement au pincement** sur
+        /// l'aperçu : il n'y a plus de curseur dans le panneau du bas.
         /// </summary>
         private void ApplyZoomRange()
         {
@@ -79,24 +82,58 @@ namespace Delay_Cam.Views
 
             MainThread.BeginInvokeOnMainThread(() =>
             {
-                if (ZoomSlider.Value > max) ZoomSlider.Value = max;
+                ZoomRuler.MinZoom = min;
+                ZoomRuler.MaxZoom = max;
+                ZoomRuler.SetZoom(Math.Clamp(1f, min, max));
 
-                ZoomSlider.Minimum = min;
-                ZoomSlider.Maximum = max;
-                ZoomSlider.Value = Math.Clamp(1.0, min, max);
-                ZoomSlider.IsEnabled = max > 1.001f;
-                ZoomSlider.Opacity = max > 1.001f ? 1.0 : 0.45;
-                ZoomLabel.Text = $"{ZoomSlider.Value:0.0}×";
+                // Le ruban n'a de sens que si le capteur sait zoomer.
+                ZoomOverlay.IsVisible = max > 1.001f || min < 0.999f;
+                ZoomLabel.Text = $"{ZoomRuler.Zoom:0.0}×";
             });
         }
 
-        private void OnZoomChanged(object? sender, ValueChangedEventArgs e)
+        /// <summary>
+        /// Pincement sur l'aperçu : le facteur suit les doigts et le ruban défile. La valeur
+        /// n'est envoyée au moteur que si l'écart atteint 2 % ou toutes les 120 ms, pour ne
+        /// pas saturer la file de requêtes caméra (chaque envoi réémet la requête répétée).
+        /// </summary>
+        private void OnPreviewPinch(object? sender, PinchGestureUpdatedEventArgs e)
         {
-            float zoom = (float)Math.Round(e.NewValue, 2);
+            float max = Math.Max(1f, CameraView.MaxZoom);
+            float min = Math.Clamp(CameraView.MinZoom, 0.5f, max);
 
-            MainThread.BeginInvokeOnMainThread(() => ZoomLabel.Text = $"{zoom:0.0}×");
+            switch (e.Status)
+            {
+                case GestureStatus.Started:
+                    _pinchStartZoom = ZoomRuler.Zoom;
+                    break;
 
-            CameraView.SetZoom(zoom);
+                case GestureStatus.Running:
+                {
+                    float target = (float)Math.Clamp(_pinchStartZoom * e.Scale, min, max);
+
+                    ZoomRuler.SetZoom(target);
+                    ZoomLabel.Text = $"{target:0.0}×";
+
+                    var now = DateTime.UtcNow;
+                    if (Math.Abs(target - _lastZoomSent) >= 0.02f
+                        || (now - _lastZoomSentAt).TotalMilliseconds >= 120)
+                    {
+                        _lastZoomSent = target;
+                        _lastZoomSentAt = now;
+                        CameraView.SetZoom(target);
+                    }
+
+                    break;
+                }
+
+                case GestureStatus.Completed:
+                case GestureStatus.Canceled:
+                    // On garantit que le moteur est exactement sur la valeur affichée.
+                    CameraView.SetZoom(ZoomRuler.Zoom);
+                    ZoomLabel.Text = $"{ZoomRuler.Zoom:0.0}×";
+                    break;
+            }
         }
 
         protected override async void OnAppearing()
@@ -309,13 +346,13 @@ namespace Delay_Cam.Views
             LogService.Info("CameraPage", "Bascule caméra demandée");
             CameraView.SwitchCamera();
 
-            // Chaque capteur a sa propre plage de zoom : le curseur repart de 1× (le
-            // moteur réinitialise aussi son facteur). La plage exacte sera rafraîchie par
+            // Chaque capteur a sa propre plage de zoom : le ruban repart de 1× (le moteur
+            // réinitialise aussi son facteur). La plage exacte sera rafraîchie par
             // CameraCapabilitiesChanged.
             MainThread.BeginInvokeOnMainThread(() =>
             {
-                ZoomSlider.Value = 1;
-                ZoomLabel.Text = $"1,0×";
+                ZoomRuler.SetZoom(1f);
+                ZoomLabel.Text = "1,0×";
             });
         }
 

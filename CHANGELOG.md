@@ -47,17 +47,23 @@ Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule camé
   (`LensFacing`) : arrière ↔ frontale, et côté arrière la **caméra logique** (celle qui
   regroupe les capteurs) est privilégiée — c'est elle qui sait changer d'objectif.
 
-### Ajouté — zoom avec changement d'objectif automatique
-- Nouveau curseur **Zoom** dans le panneau de contrôle, borné à la plage réelle du
-  capteur actif (`MinZoom`/`MaxZoom` exposés par le moteur), grisé si le capteur n'expose
-  aucun zoom.
+### Ajouté — zoom **au pincement** avec changement d'objectif automatique
+- Le zoom se pilote **uniquement par pincement** sur l'aperçu (`PinchGestureRecognizer`
+  sur une couche tactile dédiée, sous les overlays d'information). **Aucune barre de zoom**
+  dans le panneau du bas : la ligne « Zoom » a été retirée, le panneau retrouve ses trois
+  lignes (Délai, boutons, Picker caché).
+- Nouveau `Controls/ZoomRulerView` : un **ruban gradué** dessiné en `GraphicsView` qui
+  **défile** en bas de la fenêtre caméra (repère central vert, graduations majeures
+  annotées `1×`, `2×`…), avec le **facteur courant dans une pilule verte** à côté. Il
+  n'apparaît que si le capteur expose du zoom, et se réinitialise à 1× après une bascule.
 - Le facteur est appliqué par **`CONTROL_ZOOM_RATIO`** (API 30+) — repli
   `SCALER_CROP_REGION` sinon — **sans recréer le pipeline** : seule la requête répétée
-  est réémise (`SetZoom` → `StartRepeating`), donc aucun à-coup d'aperçu.
+  est réémise (`SetZoom` → `StartRepeating`). Les envois sont limités (écart ≥ 2 % ou
+  120 ms) pour ne pas saturer la file de requêtes caméra pendant le geste.
 - Sur une caméra logique (plusieurs objectifs), c'est le service caméra qui choisit
   l'ultra grand-angle / grand-angle / téléobjectif selon le facteur, comme l'application
   photo native. Relevé sur le HONOR de test : plage **1,0–8,0× en mode `zoomRatio`**.
-- `ReadZoomCapabilities` relit la plage à chaque changement de caméra ; le curseur repart
+- `ReadZoomCapabilities` relit la plage à chaque changement de caméra ; le ruban repart
   de 1× après une bascule (chaque capteur ayant sa propre plage).
 - Zoom ignoré en mode haute cadence (session contrainte) — journalisé.
 
