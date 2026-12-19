@@ -77,9 +77,9 @@ namespace Delay_Cam.Controls
 
                 canvas.SaveState();
 
-                // Bandeau sombre translucide : le ruban reste lisible sur l'image.
-                canvas.FillColor = Color.FromArgb("#59000000");
-                canvas.FillRoundedRectangle(rect.X, rect.Y, rect.Width, rect.Height, rect.Height / 2f);
+                // Pas de fond : les graduations se dessinent directement sur l'image.
+                // La zone tactile reste celle de la vue entière (PanGestureRecognizer sur
+                // le GraphicsView), elle ne dépend donc pas de ce dessin.
 
                 float centerX = rect.Center.X;
                 float pixelsPerUnit = rect.Width / Math.Max(0.6f, (MaxZoom - MinZoom) * 2.2f);
