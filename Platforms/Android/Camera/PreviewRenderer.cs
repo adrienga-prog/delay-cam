@@ -645,9 +645,6 @@ namespace Delay_Cam.Platforms.Android.Camera
             _geometryDirty = true;
         }
 
-        /// <summary>Quad plein écran dédié au rendu externe (coordonnées neutres 0..1).</summary>
-        private readonly float[] _extPositionData = [-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f];
-        private readonly float[] _extTexCoordData = [0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f];
         private JavaNio.FloatBuffer? _extPositions;
         private JavaNio.FloatBuffer? _extTexCoords;
 
@@ -680,18 +677,17 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             if (_extPositions == null || _extTexCoords == null)
             {
-                var positionBuffer = JavaNio.ByteBuffer.AllocateDirect(_extPositionData.Length * 4);
-                positionBuffer.Order(JavaNio.ByteOrder.NativeOrder());
-                _extPositions = positionBuffer.AsFloatBuffer();
-                _extPositions.Put(_extPositionData);
-                _extPositions.Position(0);
-
-                var texCoordBuffer = JavaNio.ByteBuffer.AllocateDirect(_extTexCoordData.Length * 4);
-                texCoordBuffer.Order(JavaNio.ByteOrder.NativeOrder());
-                _extTexCoords = texCoordBuffer.AsFloatBuffer();
-                _extTexCoords.Put(_extTexCoordData);
-                _extTexCoords.Position(0);
+                // Le rendu externe réutilise la géométrie calculée pour l'aperçu YUV
+                // (même rotation capteur + même cadrage « cover »). Sans elle, l'image de
+                // la session contrainte s'affichait inclinée de 90° et avec un cadrage
+                // différent — d'où l'impression de « changement d'objectif ».
+                _extPositions = _positions;
+                _extTexCoords = _texCoords;
             }
+
+            var positions = _extPositions;
+
+            if (positions == null) return;
 
             GLES20.GlUseProgram(_externalProgram);
 
@@ -700,11 +696,11 @@ namespace Delay_Cam.Platforms.Android.Camera
             GLES20.GlUniform1i(_extUTexExternal, 0);
             GLES20.GlUniformMatrix4fv(_extUTexMatrix, 1, false, _texMatrix, 0);
 
-            _extPositions.Position(0);
+            positions.Position(0);
             GLES20.GlEnableVertexAttribArray(_extAPosition);
-            GLES20.GlVertexAttribPointer(_extAPosition, 2, GLES20.GlFloat, false, 0, _extPositions);
+            GLES20.GlVertexAttribPointer(_extAPosition, 2, GLES20.GlFloat, false, 0, positions);
 
-            _extTexCoords.Position(0);
+            _extTexCoords!.Position(0);
             GLES20.GlEnableVertexAttribArray(_extATexCoord);
             GLES20.GlVertexAttribPointer(_extATexCoord, 2, GLES20.GlFloat, false, 0, _extTexCoords);
 

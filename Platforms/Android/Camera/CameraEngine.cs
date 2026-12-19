@@ -771,6 +771,13 @@ namespace Delay_Cam.Platforms.Android.Camera
                         : $"ImageReader {_captureWidth}x{_captureHeight} YUV_420_888 (maxImages=4), " +
                           $"surface={(_surface != null ? "OK" : "NULL")}");
 
+                // Preuve que la cadence ne change PAS le périphérique : le même id est
+                // réutilisé, seule la session (normale / contrainte) change.
+                LogHub.Camera.Info(
+                    $"Périphérique inchangé : id={_cameraId ?? "?"}, " +
+                    $"orientation capteur {SensorOrientation}°, correction d'aperçu {PreviewRotationOffset}° " +
+                    $"(la cadence de capture ne pilote pas le choix de la caméra)");
+
                 _lastStoredNs = 0;
                 _previewStarted = false;
                 _copyFailureLogs = 0;
