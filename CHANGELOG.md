@@ -44,6 +44,35 @@ Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule camé
 - Conséquence : le 60 fps passe désormais par une session **normale** (plage AE
   `[60,60]`) quand elle existe, sans dépendre du chemin contraint, plus fragile.
 
+### Artefacts renommés
+- Les livrables s'appellent désormais `GDCam-<version>-vc<code>.aab`,
+  `GDCam-<version>-vc<code>-native-symbols.zip` et `GDCam-<version>-vc<code>.apk`
+  (au lieu de `GalliDelayCam-…`).
+
+### Corrigé — haute cadence : zoom inopérant, statut bloqué, aperçu noir (HONOR VKJ-NX9)
+- **Zoom en session contrainte** : `SetZoom` refusait tout changement en haute cadence
+  (« Zoom ignoré en mode haute cadence »). Le moteur conserve désormais la requête de la
+  rafale (`_highSpeedRequestBuilder`) et la réémet via `createHighSpeedRequestList` +
+  `setRepeatingBurst` sur le thread caméra (`UpdateHighSpeedZoom`). Vérifié sur appareil :
+  `Zoom au défilement : 2,9×` sans erreur en 60 fps.
+- **Statut bloqué sur « Caméra arrière en cours d'ouverture »** : en session contrainte il
+  n'y a pas d'`ImageReader`, donc `PreviewReady` n'était jamais émis. Il l'est maintenant
+  dès que l'encodeur haute cadence draine ses premières images (« Aperçu haute cadence
+  actif (60 fps, zoom disponible) »).
+- **Aperçu noir en 60/120/240 fps** : diagnostiqué par mesure (compteur d'images de la
+  SurfaceTexture + échantillon du framebuffer). Le HAL livre ~200 images/s à la
+  SurfaceTexture mais leur contenu est noir (échantillon max 11/255 alors que la même
+  scène en 30 fps mesure 130/255). L'application le **dit** désormais au lieu de laisser
+  un écran noir muet : « Haute cadence : aperçu noir (limitation du HAL) — repasser en
+  30 fps », et le journal explique le diagnostic. C'est une limitation du HAL
+  constructeur (MagicOS), non contournable via Camera2.
+- **Retour en 30 fps après une session contrainte** : la surface EGL est recréée
+  (`GlDelayPreviewView.RecreateSurface`) et le rendu réinitialisé
+  (`PreviewRenderer.ResetPreviewState`) : l'image revient d'elle-même, sans changer de
+  caméra (mesuré : luminance 120/255 après retour en 30 fps).
+- **Recap des échecs silencieux** : `OnCaptureFailed`, `OnCaptureBufferLost` et
+  `OnCaptureSequenceAborted` sont maintenant tracés (voir la section journaux).
+
 ### Ajouté — journaux cloisonnés par domaine + journal `camera.log` détaillé
 - Chaque lancement crée désormais **un dossier de session**
   (`Logs/delaycam_AAAAMMJJ_HHMMSS/`, 15 conservés) contenant **un fichier par

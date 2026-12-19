@@ -72,6 +72,12 @@ namespace Delay_Cam.Platforms.Android.Camera
         private bool _highSpeed;
         private bool _highSpeedUnsupported;
         private (int Lower, int Upper)? _highSpeedFpsRange;
+
+        /// <summary>
+        /// Requête de la session contrainte, conservée pour pouvoir **changer le zoom**
+        /// (une session haute cadence exige une rafale reconstruite à chaque modification).
+        /// </summary>
+        private CaptureRequest.Builder? _highSpeedRequestBuilder;
         private int _captureWidth = DelayCamSettings.CaptureWidth;
         private int _captureHeight = DelayCamSettings.CaptureHeight;
 
@@ -497,7 +503,13 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             if (_highSpeed)
             {
-                AppLog.Warn("Camera", "Zoom ignoré en mode haute cadence (session contrainte)");
+                // Le zoom est aussi possible en session contrainte : il faut reconstruire
+                // la rafale (`createHighSpeedRequestList`) et la réémettre. C'était la
+                // raison pour laquelle le zoom « ne répondait pas » en 60/120/240 fps.
+                _zoomRatio = clamped;
+                AppLog.Debug("Camera", $"Zoom haute cadence : {clamped:0.0}×");
+
+                if (_running) UpdateHighSpeedZoom();
                 return;
             }
 
@@ -539,7 +551,48 @@ namespace Delay_Cam.Platforms.Android.Camera
             });
         }
 
-        /// <summary>Recrée entièrement le pipeline (nouvelle ImageReader + nouvelle session).</summary>
+        /// <summary>
+        /// Réémet la rafale haute cadence avec le zoom courant, **sur le thread caméra**.
+        ///
+        /// Une session contrainte n'accepte ni `setRepeatingRequest` ni une liste
+        /// construite à la main : il faut repasser par
+        /// <c>createHighSpeedRequestList</c>, sinon le HAL lève une
+        /// <c>IllegalArgumentException</c> et le zoom reste sans effet.
+        /// </summary>
+        private void UpdateHighSpeedZoom()
+        {
+            var builder = _highSpeedRequestBuilder;
+            var handler = _cameraHandler;
+
+            if (builder == null || handler == null) return;
+
+            handler.Post(() =>
+            {
+                try
+                {
+                    var currentBuilder = _highSpeedRequestBuilder;
+                    var session = _session as CameraConstrainedHighSpeedCaptureSession;
+
+                    if (currentBuilder == null || session == null) return;
+
+                    ApplyZoom(currentBuilder);
+
+#pragma warning disable CA1422 // API 23 : garanti par la session contrainte
+                    var burst = session.CreateHighSpeedRequestList(currentBuilder.Build()!);
+#pragma warning restore CA1422
+
+                    if (burst == null || burst.Count == 0) return;
+
+                    session.SetRepeatingBurst(burst, _captureCallback, _cameraHandler);
+                }
+                catch (Exception ex)
+                {
+                    // Ne jamais remonter une erreur à l'UI pour un ajustement de zoom.
+                    LogHub.Camera.Warn($"Zoom haute cadence ignoré : {ex.Message}");
+                }
+            });
+        }
+
         private void RestartPipeline(string reason)
         {
             if (!MainThread.IsMainThread)
@@ -614,6 +667,10 @@ namespace Delay_Cam.Platforms.Android.Camera
         private void StartCore()
         {
             if (_running) return;
+
+            // État précédent : un retour de session contrainte exige de recréer la surface
+            // d'aperçu (certains HAL affichent du noir sinon).
+            bool wasHighSpeed = _highSpeed;
 
             LogHub.Camera.Section($"OUVERTURE — caméra demandée : {_preferredCameraId ?? "automatique"}, " +
                                   $"cadence {_requestedFps} fps");
@@ -727,6 +784,15 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _cameraManager.OpenCamera(cameraId, new DeviceCallback(this), _cameraHandler);
 
                 Raise($"Caméra {(IsFrontFacing ? "frontale" : "arrière")} en cours d'ouverture ({_requestedFps} fps)");
+
+                if (wasHighSpeed && !_highSpeed)
+                {
+                    LogHub.Camera.Info(
+                        "Retour d'une session contrainte : recréation de la surface d'aperçu " +
+                        "(certains HAL laissent l'image noire sinon)");
+
+                    CameraChanged?.Invoke(this, EventArgs.Empty);
+                }
             }
             catch (Exception ex)
             {
@@ -783,6 +849,18 @@ namespace Delay_Cam.Platforms.Android.Camera
                     Interlocked.Exchange(
                         ref _lastFrameAtNs,
                         global::Android.OS.SystemClock.ElapsedRealtimeNanos());
+
+                    // Aucun ImageReader en session contrainte : c'est le flux de l'encodeur
+                    // qui prouve que l'aperçu est vivant. Sans cela l'UI restait bloquée sur
+                    // « Caméra arrière en cours d'ouverture » alors que l'image était là.
+                    if (!_previewStarted)
+                    {
+                        _previewStarted = true;
+                        _reopenAttempts = 0;
+
+                        Raise($"Aperçu haute cadence actif ({_requestedFps} fps, zoom disponible)");
+                        PreviewReady?.Invoke(this, EventArgs.Empty);
+                    }
                 }
             }
 
@@ -1421,6 +1499,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             try { _session?.Close(); } catch { }
             _session = null;
             _previewRequestBuilder = null;
+            _highSpeedRequestBuilder = null;
 
             try { _device?.Close(); } catch { }
             _device = null;
@@ -2047,7 +2126,13 @@ namespace Delay_Cam.Platforms.Android.Camera
                     return;
                 }
 
-                highSpeedSession.SetRepeatingBurst(burst, null, _cameraHandler);
+                // Requête conservée : le zoom reconstruira la rafale avec le nouveau facteur.
+                _highSpeedRequestBuilder = request;
+
+                // Le callback alimente le journal (état AE/AF, ISO, exposition réels) : en
+                // haute cadence, c'est lui qui explique une image sombre (exposition bornée
+                // par la durée de frame).
+                highSpeedSession.SetRepeatingBurst(burst, _captureCallback, _cameraHandler);
 
                 AppLog.Info("Camera",
                     $"Capture HAUTE CADENCE démarrée : {_captureWidth}x{_captureHeight}, " +

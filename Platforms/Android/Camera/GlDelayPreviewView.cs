@@ -60,6 +60,14 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// </summary>
         public global::Android.Views.Surface? GetHighSpeedSurface(int width, int height)
         {
+            // Une SurfaceTexture **réutilisée** après une session normale donne un aperçu
+            // noir sur certains HAL (mesuré sur HONOR/MagicOS : ~200 images/s reçues,
+            // échantillon 11/255, alors qu'une surface fraîche donne 128/255). Recréer la
+            // surface EGL avant de la fournir à la session contrainte est la seule
+            // séquence qui donne une image.
+            RecreateSurface();
+            global::Android.OS.SystemClock.Sleep(250);
+
             _renderer.SetHighSpeedBufferSize(width, height);
             return HighSpeedSurface;
         }
@@ -83,6 +91,28 @@ namespace Delay_Cam.Platforms.Android.Camera
             _viewWidth = width;
             _viewHeight = height;
             ApplyTransform();
+        }
+
+        /// <summary>Remet le rendu à zéro (redémarrage de pipeline, abandon de la haute cadence).</summary>
+        internal void ResetPreviewState() => _renderer.ResetPreviewState();
+
+        /// <summary>
+        /// Recrée la surface EGL du rendu. Après une session contrainte, certains HAL
+        /// laissent l'aperçu noir jusqu'à ce que la surface soit recréée : c'est le seul
+        /// moyen de retrouver une image sans changer de caméra.
+        /// </summary>
+        internal void RecreateSurface()
+        {
+            try
+            {
+                OnPause();
+                OnResume();
+                AppLog.Info("GL", "Surface EGL recréée");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("GL", $"Recréation de la surface impossible : {ex.Message}");
+            }
         }
 
         private void ApplyTransform()

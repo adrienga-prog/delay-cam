@@ -123,7 +123,7 @@ $outputRoot = $OutputDirectory
 if (-not [System.IO.Path]::IsPathRooted($outputRoot)) { $outputRoot = Join-Path $root $outputRoot }
 if (-not (Test-Path $outputRoot)) { New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null }
 
-$packageName = 'GalliDelayCam'
+$packageName = 'GDCam'
 $outputPath = Join-Path $outputRoot "$packageName-$versionName-vc$buildVersionCode.aab"
 Copy-Item -Path $bundle.FullName -Destination $outputPath -Force
 

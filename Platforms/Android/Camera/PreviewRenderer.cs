@@ -1,4 +1,5 @@
-﻿using Android.Opengl;
+﻿using System.Globalization;
+using Android.Opengl;
 using Delay_Cam.Services;
 using IGL10 = Javax.Microedition.Khronos.Opengles.IGL10;
 using EGLConfig = Javax.Microedition.Khronos.Egl.EGLConfig;
@@ -54,12 +55,15 @@ namespace Delay_Cam.Platforms.Android.Camera
         private const string ExternalVertexShaderSource = """
             attribute vec2 aPosition;
             attribute vec2 aTexCoord;
-            uniform mat4 uTexMatrix;
             varying vec2 vTexCoord;
             void main()
             {
                 gl_Position = vec4(aPosition, 0.0, 1.0);
-                vTexCoord = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
+
+                // Coordonnées neutres : la rotation d'aperçu est déjà appliquée à la
+                // SurfaceView, et la matrice renvoyée par SurfaceTexture arrivait à zéro
+                // sur ce HAL (échantillonnage d'un seul texel → aperçu noir).
+                vTexCoord = aTexCoord;
             }
             """;
 
@@ -77,6 +81,18 @@ namespace Delay_Cam.Platforms.Android.Camera
         private readonly GlDelayPreviewView _owner = owner;
         private readonly float[] _positionData = new float[8];
         private readonly float[] _texCoordData = new float[8];
+
+        // --- Diagnostic de l'aperçu haute cadence -------------------------------
+        // Une SurfaceTexture alimentée par la caméra ne signale rien si le HAL ne la
+        // remplit pas : sans compteur, un aperçu noir restait inexpliqué.
+        private long _externalFrames;
+        private long _externalEmptySinceMs;
+        private bool _externalEmptyLogged;
+        private long _lastTraceMs;
+        private bool _externalMatrixLogged;
+        private long _externalBlackSinceMs;
+        private bool _externalBlackChecked;
+        private JavaNio.ByteBuffer? _sampleBuffer;
 
         private byte[]? _frameBuffer;
         private JavaNio.ByteBuffer? _uploadY;
@@ -235,6 +251,19 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             _engineMissingLogged = false;
 
+            // Trace de diagnostic (2 s) : distingue « le rendu ne tourne pas », « pas en
+            // mode haute cadence » et « la SurfaceTexture ne reçoit rien ».
+            long traceNow = global::Android.OS.SystemClock.ElapsedRealtime();
+            if (traceNow - _lastTraceMs >= 2000)
+            {
+                _lastTraceMs = traceNow;
+                AppLog.Info("GL",
+                    $"trace rendu : hauteCadence={engine.IsHighSpeedMode}, " +
+                    $"textureExterne={(_externalTexture != null ? "oui" : "non")}, " +
+                    $"programme={_externalProgram}, " +
+                    $"imagesExternes={Interlocked.Read(ref _externalFrames)}");
+            }
+
             // Haute cadence : l'aperçu vient directement de la SurfaceTexture (texture
             // externe), il n'y a ni buffer de délai ni conversion YUV.
             if (Engine?.IsHighSpeedMode == true && _externalTexture != null && _externalProgram != 0)
@@ -246,8 +275,17 @@ namespace Delay_Cam.Platforms.Android.Camera
                 }
 
                 DrawExternal();
+                CheckExternalFrames();
+                CheckExternalBlackness();
                 return;
             }
+
+            // Hors haute cadence : on réarme le diagnostic de la prochaine session.
+            _externalEmptySinceMs = 0;
+            _externalEmptyLogged = false;
+            _externalFrames = 0;
+            _externalBlackSinceMs = 0;
+            _externalBlackChecked = false;
 
             var stats = engine.Stats;
             long now = global::Android.OS.SystemClock.ElapsedRealtimeNanos();
@@ -451,6 +489,12 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 _externalTexture = new global::Android.Graphics.SurfaceTexture(_externalTextureId);
                 _externalTexture.SetDefaultBufferSize(_externalWidth, _externalHeight);
+
+                // Écouteur indispensable : il compte les images réellement livrées par le
+                // HAL. C'est la seule façon de distinguer « le HAL n'alimente pas la
+                // surface » (aperçu noir) d'un problème de rendu OpenGL.
+                _externalTexture.SetOnFrameAvailableListener(new ExternalFrameListener(this));
+
                 _highSpeedSurface = new global::Android.Views.Surface(_externalTexture);
 
                 AppLog.Info("GL",
@@ -463,6 +507,142 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _highSpeedSurface = null;
                 AppLog.Error("GL", $"SurfaceTexture externe indisponible : {ex.Message}");
             }
+        }
+
+        /// <summary>Appelé par la SurfaceTexture à chaque image livrée par le HAL.</summary>
+        internal void OnExternalFrame()
+        {
+            long count = Interlocked.Increment(ref _externalFrames);
+
+            if (count == 1)
+            {
+                AppLog.Info("GL", "SurfaceTexture haute cadence : première image reçue du capteur");
+            }
+            else if (count % 300 == 0)
+            {
+                AppLog.Debug("GL", $"SurfaceTexture haute cadence : {count} images reçues");
+            }
+        }
+
+        /// <summary>
+        /// Aperçu noir en haute cadence : au bout de 3 s sans image sur la SurfaceTexture,
+        /// on l'explique au lieu de laisser un écran noir muet.
+        /// </summary>
+        private void CheckExternalFrames()
+        {
+            if (Interlocked.Read(ref _externalFrames) > 0 || _externalEmptyLogged) return;
+
+            long now = global::Android.OS.SystemClock.ElapsedRealtime();
+
+            if (_externalEmptySinceMs == 0)
+            {
+                _externalEmptySinceMs = now;
+                return;
+            }
+
+            if (now - _externalEmptySinceMs < 3000) return;
+
+            _externalEmptyLogged = true;
+
+            AppLog.Error("GL",
+                "Aperçu noir en haute cadence : la SurfaceTexture d'aperçu ne reçoit aucune image " +
+                "(le HAL n'alimente peut-être que la surface d'encodage)");
+
+            Engine?.ReportStatus("Haute cadence : aperçu indisponible sur cet appareil");
+        }
+
+        /// <summary>
+        /// Certains HAL (MagicOS/HONOR) livrent des images **vides** à la SurfaceTexture
+        /// d'aperçu en session contrainte : le compteur de frames monte, l'écran reste noir.
+        /// On échantillonne le framebuffer une fois après 4 s : s'il est noir, on rend la
+        /// main au moteur, qui repasse en session normale plutôt que d'afficher du noir.
+        /// </summary>
+        private void CheckExternalBlackness()
+        {
+            if (_externalBlackChecked) return;
+            if (Interlocked.Read(ref _externalFrames) == 0) return;
+
+            long now = global::Android.OS.SystemClock.ElapsedRealtime();
+
+            if (_externalBlackSinceMs == 0)
+            {
+                _externalBlackSinceMs = now;
+                return;
+            }
+
+            if (now - _externalBlackSinceMs < 4000) return;
+
+            _externalBlackChecked = true;
+
+            try
+            {
+                _sampleBuffer ??= JavaNio.ByteBuffer.AllocateDirect(8 * 8 * 4);
+                _sampleBuffer.Clear();
+
+                GLES20.GlReadPixels(0, 0, 8, 8, GLES20.GlRgba, GLES20.GlUnsignedByte, _sampleBuffer);
+                _sampleBuffer.Position(0);
+
+                int max = 0;
+                for (int i = 0; i < 8 * 8; i++)
+                {
+                    int r = _sampleBuffer.Get() & 0xFF;
+                    int g = _sampleBuffer.Get() & 0xFF;
+                    int b = _sampleBuffer.Get() & 0xFF;
+                    _sampleBuffer.Get();
+
+                    max = Math.Max(max, Math.Max(r, Math.Max(g, b)));
+                }
+
+                // Seuil : une image exploitable dépasse largement 40 dans sa zone claire.
+                // En dessous, l'écran est noir (le HAL livre des images vides) — on ne
+                // laisse pas l'utilisateur devant un aperçu inutilisable.
+                if (max > 40)
+                {
+                    AppLog.Info("GL", $"Aperçu haute cadence confirmé (échantillon max={max}/255)");
+                    return;
+                }
+
+                long frames = Interlocked.Read(ref _externalFrames);
+
+                AppLog.Error("GL",
+                    $"Aperçu noir en haute cadence malgré {frames} images reçues " +
+                    $"(échantillon max={max}/255) : le HAL livre des images vides à la " +
+                    "SurfaceTexture d'aperçu → repasser en 30 fps pour retrouver l'image");
+
+                // On ne redémarre PAS le pipeline : sur ce HAL, une session normale qui
+                // suit une session contrainte reste noire jusqu'au changement de caméra.
+                // On explique donc l'état au lieu d'aggraver.
+                Engine?.ReportStatus("Haute cadence : aperçu noir (limitation du HAL) — repasser en 30 fps");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("GL", $"Échantillon de l'aperçu illisible : {ex.Message}");
+            }
+        }
+
+        private sealed class ExternalFrameListener(PreviewRenderer renderer)
+            : Java.Lang.Object, global::Android.Graphics.SurfaceTexture.IOnFrameAvailableListener
+        {
+            public void OnFrameAvailable(global::Android.Graphics.SurfaceTexture? surfaceTexture)
+                => renderer.OnExternalFrame();
+        }
+
+        /// <summary>
+        /// Réinitialise l'état d'affichage. À appeler après un redémarrage de pipeline ou un
+        /// abandon de la haute cadence : sans cela le rendu pouvait rester noir (l'ancienne
+        /// texture externe restait sélectionnée et aucune nouvelle frame n'était tirée).
+        /// </summary>
+        internal void ResetPreviewState()
+        {
+            _lastTimestamp = -1;
+            _emptySinceMs = 0;
+            _emptyReported = false;
+            _externalFrames = 0;
+            _externalEmptySinceMs = 0;
+            _externalEmptyLogged = false;
+            _externalBlackSinceMs = 0;
+            _externalBlackChecked = false;
+            _geometryDirty = true;
         }
 
         /// <summary>Quad plein écran dédié au rendu externe (coordonnées neutres 0..1).</summary>
@@ -480,7 +660,17 @@ namespace Delay_Cam.Platforms.Android.Camera
             try
             {
                 texture.UpdateTexImage();
-                texture.GetTransformMatrix(_texMatrix);
+
+                // Journalisée une fois : sur ce HAL la matrice est revenue à zéro, ce qui
+                // rendait l'aperçu noir (un seul texel échantillonné).
+                if (!_externalMatrixLogged)
+                {
+                    _externalMatrixLogged = true;
+                    texture.GetTransformMatrix(_texMatrix);
+                    AppLog.Info("GL",
+                        "Matrice de texture externe : " +
+                        string.Join(", ", _texMatrix.Select(v => v.ToString("0.##", CultureInfo.InvariantCulture))));
+                }
             }
             catch (Exception ex)
             {

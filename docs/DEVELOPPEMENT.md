@@ -119,6 +119,25 @@ Débit de la taille 1920x1080 : 30 fps max (frame minimale 33333 µs)
 240 fps demandés mais la session normale plafonne à 30 fps (…) → capture à 30 fps
 ```
 
+### Haute cadence : ce que le HAL accepte vraiment (mesures HONOR VKJ-NX9)
+
+| Constat mesuré | Valeur |
+|---|---|
+| Caméras exposées | **2** : `0` arrière, `1` frontale (aucun capteur physique annexe) |
+| Objectifs commutables pendant le zoom | **aucun** : `PhysicalCameraIds` est vide, la dorsale est un capteur unique → le zoom est un recadrage numérique, l'app ne peut pas changer d'objectif |
+| Plages AE normales | `[10-10] [15-15] [24-24] [10-30] [30-30]` → **30 fps max** hors session contrainte |
+| Haute cadence annoncée | `1280x720` et `1920x1080`, plages `[30-120] [60-120] [120-120] [30-240] [60-240] [240-240]` |
+| Session contrainte | acceptée, rafale de 1 requête, encodeur alimenté (~100-200 images/s) |
+| Aperçu de la session contrainte | **noir** : ~200 images/s arrivent sur la SurfaceTexture mais l'échantillon du framebuffer plafonne à 11/255, contre 130/255 pour la même scène en 30 fps |
+| Zoom en session contrainte | fonctionnel (rafale reconstruite), journalisé `Zoom au défilement : N×` |
+| Retour en 30 fps | image rétablie après recréation de la surface EGL |
+
+Conséquence : sur ce modèle, 60/120/240 fps **fonctionnent pour l'encodage** mais l'aperçu
+de la session contrainte n'est pas affichable (limitation du HAL MagicOS). L'application
+l'annonce explicitement (« Haute cadence : aperçu noir (limitation du HAL) ») et rétablit
+l'image au retour en 30 fps. Pour la vraie commutation d'objectifs, il faut une caméra
+logique (Pura et la plupart des flagships) — le HONOR n'en expose pas.
+
 ## Limites connues
 
 - Le ralenti (120/240 fps) dépend du matériel : une session Camera2 « normale »

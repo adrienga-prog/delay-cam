@@ -254,7 +254,14 @@ namespace Delay_Cam.Controls
 
         private void OnEngineCameraChanged(object? sender, EventArgs e)
         {
-            MainThread.BeginInvokeOnMainThread(UpdatePreviewOrientation);
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                // Nouvelle caméra (ou redémarrage de pipeline) : on repart d'un état de
+                // rendu propre, sinon l'aperçu peut rester noir (ancienne frame/texture).
+                PlatformView?.ResetPreviewState();
+                UpdatePreviewOrientation();
+                PlatformView?.RecreateSurface();
+            });
         }
 
         private void OnEngineCapabilitiesChanged(object? sender, EventArgs e)

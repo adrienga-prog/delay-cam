@@ -1,51 +1,51 @@
-# Publier GalliDelay Cam sur Google Play
+﻿# Publier GalliDelay Cam sur Google Play
 
-Marche à suivre de bout en bout pour déposer l'application sur un compte Google
-Play : préparation du projet, clé de signature, construction du bundle, création
+Marche Ã  suivre de bout en bout pour dÃ©poser l'application sur un compte Google
+Play : prÃ©paration du projet, clÃ© de signature, construction du bundle, crÃ©ation
 de la fiche, tests obligatoires et mise en production.
 
 > [!IMPORTANT]
-> Deux décisions sont **irréversibles** une fois la première version publiée :
-> l'`ApplicationId` (§2) et la clé d'upload (§4). Les traiter avant tout envoi.
+> Deux dÃ©cisions sont **irrÃ©versibles** une fois la premiÃ¨re version publiÃ©e :
+> l'`ApplicationId` (Â§2) et la clÃ© d'upload (Â§4). Les traiter avant tout envoi.
 >
-> **Application déjà publiée sur le compte ?** Ne pas changer l'identifiant : voir
-> la procédure de mise à jour en **§13**.
+> **Application dÃ©jÃ  publiÃ©e sur le compte ?** Ne pas changer l'identifiant : voir
+> la procÃ©dure de mise Ã  jour en **Â§13**.
 
 ---
 
-## 1. État des lieux du projet
+## 1. Ã‰tat des lieux du projet
 
-| Point | État |
+| Point | Ã‰tat |
 |---|---|
-| Format envoyé à Play | **AAB** (Android App Bundle) produit par `scripts\Build-AndroidBundle.ps1` |
-| Cible API | `targetSdk 36` — conforme à l'exigence Play depuis le 31/08/2026 |
-| API minimale | `minSdk 24` (Android 7.0) — minimum exigé par Play pour toute nouvelle application ; architecture 64 bits incluse |
-| `versionName` | lue dans `Directory.Build.props` (source de vérité) |
-| `versionCode` | calculé : `Majeure*10000 + Mineure*100 + Patch` → `0.9.0` = **900** ; forçable avec `-VersionCode` (§13.4) |
-| Signature | `Signing.props` + magasin de clés (à créer, §4) — une app déjà publiée exige **sa** clé (§13.3) |
-| Identifiant | `com.tlbstudio.gallidelaycam` — **définitif** (fixé à la création de la fiche Play) |
-| Politique de confidentialité | publiée par GitHub Pages : <https://adrienga-prog.github.io/delay-cam/> (`docs/privacy.html`, §7) |
+| Format envoyÃ© Ã  Play | **AAB** (Android App Bundle) produit par `scripts\Build-AndroidBundle.ps1` |
+| Cible API | `targetSdk 36` â€” conforme Ã  l'exigence Play depuis le 31/08/2026 |
+| API minimale | `minSdk 24` (Android 7.0) â€” minimum exigÃ© par Play pour toute nouvelle application ; architecture 64 bits incluse |
+| `versionName` | lue dans `Directory.Build.props` (source de vÃ©ritÃ©) |
+| `versionCode` | calculÃ© : `Majeure*10000 + Mineure*100 + Patch` â†’ `0.9.0` = **900** ; forÃ§able avec `-VersionCode` (Â§13.4) |
+| Signature | `Signing.props` + magasin de clÃ©s (Ã  crÃ©er, Â§4) â€” une app dÃ©jÃ  publiÃ©e exige **sa** clÃ© (Â§13.3) |
+| Identifiant | `com.tlbstudio.gallidelaycam` â€” **dÃ©finitif** (fixÃ© Ã  la crÃ©ation de la fiche Play) |
+| Politique de confidentialitÃ© | publiÃ©e par GitHub Pages : <https://adrienga-prog.github.io/delay-cam/> (`docs/privacy.html`, Â§7) |
 
-Permissions réellement demandées :
+Permissions rÃ©ellement demandÃ©es :
 
-- `CAMERA` (permission normale, aucune justification particulière exigée) ;
-- `WRITE_EXTERNAL_STORAGE` **limitée à `maxSdkVersion=28`** : au-delà, l'application
-  crée ses propres fichiers dans `DCIM/Camera` sans permission. Aucune permission
-  de stockage « sensible » (`MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_*`) ;
-- `INTERNET` / `ACCESS_NETWORK_STATE` : héritées du modèle MAUI, utilisées par le
-  débogueur et le Hot Reload. L'application n'effectue **aucune** connexion sortante.
+- `CAMERA` (permission normale, aucune justification particuliÃ¨re exigÃ©e) ;
+- `WRITE_EXTERNAL_STORAGE` **limitÃ©e Ã  `maxSdkVersion=28`** : au-delÃ , l'application
+  crÃ©e ses propres fichiers dans `DCIM/Camera` sans permission. Aucune permission
+  de stockage Â« sensible Â» (`MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_*`) ;
+- `INTERNET` / `ACCESS_NETWORK_STATE` : hÃ©ritÃ©es du modÃ¨le MAUI, utilisÃ©es par le
+  dÃ©bogueur et le Hot Reload. L'application n'effectue **aucune** connexion sortante.
 
 ---
 
-## 2. Choisir l'identifiant définitif (avant tout envoi)
+## 2. Choisir l'identifiant dÃ©finitif (avant tout envoi)
 
 > [!WARNING]
-> **Application déjà publiée ?** Ne rien changer ici : l'`ApplicationId` doit rester
-> exactement celui de la fiche Play existante. Passer directement au **§13**.
+> **Application dÃ©jÃ  publiÃ©e ?** Ne rien changer ici : l'`ApplicationId` doit rester
+> exactement celui de la fiche Play existante. Passer directement au **Â§13**.
 
-L'`ApplicationId` est l'identité permanente de l'application sur Play et sur
-l'appareil. **Il ne peut plus être modifié après la première publication** : le
-changer ensuite crée une application différente (nouvelle fiche, installations
+L'`ApplicationId` est l'identitÃ© permanente de l'application sur Play et sur
+l'appareil. **Il ne peut plus Ãªtre modifiÃ© aprÃ¨s la premiÃ¨re publication** : le
+changer ensuite crÃ©e une application diffÃ©rente (nouvelle fiche, installations
 perdues).
 
 ```xml
@@ -53,39 +53,39 @@ perdues).
 <ApplicationId>com.galli.gallidelaycam</ApplicationId>
 ```
 
-Règles et conseils :
+RÃ¨gles et conseils :
 
-- format inversé `com.<éditeur>.<produit>`, uniquement lettres, chiffres et `.` ;
-- éviter `com.companyname.*` et `com.example.*`, ainsi que tout segment pouvant
-  être confondu avec une marque existante ;
-- ne pas réutiliser un identifiant déjà publié par quelqu'un d'autre ;
-- après modification, l'application installée sur le téléphone devient une
-  **autre** application : la désinstaller manuellement (les réglages internes sont
-  perdus, les vidéos de `DCIM/Camera` restent).
+- format inversÃ© `com.<Ã©diteur>.<produit>`, uniquement lettres, chiffres et `.` ;
+- Ã©viter `com.companyname.*` et `com.example.*`, ainsi que tout segment pouvant
+  Ãªtre confondu avec une marque existante ;
+- ne pas rÃ©utiliser un identifiant dÃ©jÃ  publiÃ© par quelqu'un d'autre ;
+- aprÃ¨s modification, l'application installÃ©e sur le tÃ©lÃ©phone devient une
+  **autre** application : la dÃ©sinstaller manuellement (les rÃ©glages internes sont
+  perdus, les vidÃ©os de `DCIM/Camera` restent).
 
-Penser à l'inscrire dans le `CHANGELOG.md` (changement visible : nouvel identifiant).
+Penser Ã  l'inscrire dans le `CHANGELOG.md` (changement visible : nouvel identifiant).
 
 ---
 
-## 3. Compte développeur Google Play
+## 3. Compte dÃ©veloppeur Google Play
 
-1. Créer le compte sur <https://play.google.com/console> (frais d'inscription
-   uniques de 25 USD, valables à vie).
-2. Renseigner l'identité : nom, adresse, téléphone, pièce d'identité et
+1. CrÃ©er le compte sur <https://play.google.com/console> (frais d'inscription
+   uniques de 25 USD, valables Ã  vie).
+2. Renseigner l'identitÃ© : nom, adresse, tÃ©lÃ©phone, piÃ¨ce d'identitÃ© et
    justificatif d'adresse. Compte **personnel** ou **organisation** (une
-   organisation exige un numéro D-U-N-S).
-3. **Validation d'appareil** (comptes personnels récents) : Play Console >
-   Accueil > « Confirmer que vous avez accès à un appareil mobile Android », puis
-   scanner le QR code avec l'application *Play Console* sur un téléphone physique
-   Android 10+ non rooté.
-4. **Test obligatoire** : un compte **personnel** créé après le 13/11/2023 ne peut
-   pas publier en production sans un **test fermé d'au moins 12 testeurs opt-in en
-   continu pendant 14 jours**. Les comptes « organisation » en sont dispensés.
-   Lancer ce test tôt (§8) : c'est le délai le plus long du parcours.
+   organisation exige un numÃ©ro D-U-N-S).
+3. **Validation d'appareil** (comptes personnels rÃ©cents) : Play Console >
+   Accueil > Â« Confirmer que vous avez accÃ¨s Ã  un appareil mobile Android Â», puis
+   scanner le QR code avec l'application *Play Console* sur un tÃ©lÃ©phone physique
+   Android 10+ non rootÃ©.
+4. **Test obligatoire** : un compte **personnel** crÃ©Ã© aprÃ¨s le 13/11/2023 ne peut
+   pas publier en production sans un **test fermÃ© d'au moins 12 testeurs opt-in en
+   continu pendant 14 jours**. Les comptes Â« organisation Â» en sont dispensÃ©s.
+   Lancer ce test tÃ´t (Â§8) : c'est le dÃ©lai le plus long du parcours.
 
 ---
 
-## 4. Créer la clé d'upload (une seule fois)
+## 4. CrÃ©er la clÃ© d'upload (une seule fois)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\New-AndroidKeystore.ps1
@@ -93,14 +93,14 @@ powershell -ExecutionPolicy Bypass -File scripts\New-AndroidKeystore.ps1
 
 Le script :
 
-- détecte `keytool.exe` (JDK 21 du SDK Android, `JAVA_HOME`, JDK installés) ;
-- crée `secrets\upload.keystore` (PKCS12, RSA 4096, validité 30 ans) ;
-- demande les deux mots de passe (saisie masquée) ;
-- écrit `Signing.props` à la racine, importé automatiquement par
+- dÃ©tecte `keytool.exe` (JDK 21 du SDK Android, `JAVA_HOME`, JDK installÃ©s) ;
+- crÃ©e `secrets\upload.keystore` (PKCS12, RSA 4096, validitÃ© 30 ans) ;
+- demande les deux mots de passe (saisie masquÃ©e) ;
+- Ã©crit `Signing.props` Ã  la racine, importÃ© automatiquement par
   `Delay Cam.csproj` pour les builds **Release Android** uniquement ;
-- vérifie que la clé est lisible et affiche son empreinte SHA-256.
+- vÃ©rifie que la clÃ© est lisible et affiche son empreinte SHA-256.
 
-Équivalent manuel :
+Ã‰quivalent manuel :
 
 ```powershell
 & 'C:\Program Files\Android\openjdk\jdk-21.0.13.1\bin\keytool.exe' -genkeypair -v `
@@ -109,20 +109,20 @@ Le script :
   -dname "CN=GalliDelay Cam, OU=Android, O=Galli, C=FR"
 ```
 
-Puis recopier les valeurs dans `Signing.props` (modèle : `Signing.props.example`).
+Puis recopier les valeurs dans `Signing.props` (modÃ¨le : `Signing.props.example`).
 
 > [!CAUTION]
-> - `Signing.props`, `secrets\` et `artifacts\` sont **ignorés par Git** : ne jamais
->   committer la clé ni les mots de passe, ne jamais les laisser dans un dossier
->   partagé ou synchronisé publiquement.
+> - `Signing.props`, `secrets\` et `artifacts\` sont **ignorÃ©s par Git** : ne jamais
+>   committer la clÃ© ni les mots de passe, ne jamais les laisser dans un dossier
+>   partagÃ© ou synchronisÃ© publiquement.
 > - **Sauvegarder** le `.keystore`, l'alias et les mots de passe hors du PC
->   (gestionnaire de mots de passe + copie hors ligne). Perdus, plus aucune mise à
->   jour n'est possible sans réinitialisation de la clé d'upload (1 à 2 jours
->   ouvrés, et seulement avec Play App Signing activé).
-> - Ne **jamais** relancer le script avec `-Force` après la première publication :
->   toutes les versions suivantes doivent être signées avec la même clé.
+>   (gestionnaire de mots de passe + copie hors ligne). Perdus, plus aucune mise Ã 
+>   jour n'est possible sans rÃ©initialisation de la clÃ© d'upload (1 Ã  2 jours
+>   ouvrÃ©s, et seulement avec Play App Signing activÃ©).
+> - Ne **jamais** relancer le script avec `-Force` aprÃ¨s la premiÃ¨re publication :
+>   toutes les versions suivantes doivent Ãªtre signÃ©es avec la mÃªme clÃ©.
 > - La Play Console active automatiquement **Play App Signing** : Google conserve la
->   clé de signature finale, la clé locale n'est que la « clé d'upload ».
+>   clÃ© de signature finale, la clÃ© locale n'est que la Â« clÃ© d'upload Â».
 
 ---
 
@@ -132,356 +132,356 @@ Puis recopier les valeurs dans `Signing.props` (modèle : `Signing.props.example
 powershell -ExecutionPolicy Bypass -File scripts\Build-AndroidBundle.ps1
 ```
 
-Le script vérifie `Signing.props` et la présence du magasin de clés, publie en
+Le script vÃ©rifie `Signing.props` et la prÃ©sence du magasin de clÃ©s, publie en
 Release, puis affiche :
 
 ```
 Version : 0.8.0-beta.1 (versionCode 800)
-Bundle prêt :
-  ...\artifacts\GalliDelayCam-0.8.0-beta.1-vc800.aab
+Bundle prÃªt :
+  ...\artifacts\GDCam-0.8.0-beta.1-vc800.aab
   29,0 Mo
   manifeste : versionCode=800, versionName=0.8.0-beta.1, minSdk=21, targetSdk=36
 ```
 
-Commande équivalente (sans copie dans `artifacts\`) :
+Commande Ã©quivalente (sans copie dans `artifacts\`) :
 
 ```powershell
 dotnet publish "Delay Cam.csproj" -f net10.0-android -c Release -p:AndroidPackageFormat=aab
 ```
 
-Contrôle de signature avant l'envoi :
+ContrÃ´le de signature avant l'envoi :
 
 ```powershell
 & 'C:\Program Files\Android\openjdk\jdk-21.0.13.1\bin\jarsigner.exe' -verify -certs `
-  artifacts\GalliDelayCam-0.8.0-beta.1-vc800.aab
+  artifacts\GDCam-0.8.0-beta.1-vc800.aab
 ```
 
-Un certificat auto-signé (`self-signed`) est normal. Play refuse en revanche un
-bundle signé avec la **clé de débogage** (`CN=Android Debug`).
+Un certificat auto-signÃ© (`self-signed`) est normal. Play refuse en revanche un
+bundle signÃ© avec la **clÃ© de dÃ©bogage** (`CN=Android Debug`).
 ---
 
-## 6. Créer l'application dans la Play Console
+## 6. CrÃ©er l'application dans la Play Console
 
-1. **Toutes les applications > Créer une application** :
+1. **Toutes les applications > CrÃ©er une application** :
    - nom : `GalliDelay Cam` ;
-   - langue par défaut : Français ;
+   - langue par dÃ©faut : FranÃ§ais ;
    - type : Application ; gratuit.
 2. Remplir **Tableau de bord > Configurer votre application** :
 
-| Écran | Réponse adaptée à cette application |
+| Ã‰cran | RÃ©ponse adaptÃ©e Ã  cette application |
 |---|---|
-| Accès à l'application | Toutes les fonctionnalités sont accessibles sans compte ni restriction |
+| AccÃ¨s Ã  l'application | Toutes les fonctionnalitÃ©s sont accessibles sans compte ni restriction |
 | Annonces | L'application ne contient pas d'annonces |
-| Classification du contenu | Questionnaire IARC : application utilitaire photo/vidéo, aucun contenu sensible |
-| Public cible | 18 ans et plus (aucune fonction destinée aux enfants) |
-| Sécurité des données | **Aucune donnée collectée ni partagée** : vidéos et réglages restent sur l'appareil, aucun SDK d'analyse, aucun envoi réseau |
-| Autorisations sensibles | Aucune : `CAMERA` seulement, stockage limité à Android 9 |
-| Politique de confidentialité | URL publique obligatoire (§7) |
+| Classification du contenu | Questionnaire IARC : application utilitaire photo/vidÃ©o, aucun contenu sensible |
+| Public cible | 18 ans et plus (aucune fonction destinÃ©e aux enfants) |
+| SÃ©curitÃ© des donnÃ©es | **Aucune donnÃ©e collectÃ©e ni partagÃ©e** : vidÃ©os et rÃ©glages restent sur l'appareil, aucun SDK d'analyse, aucun envoi rÃ©seau |
+| Autorisations sensibles | Aucune : `CAMERA` seulement, stockage limitÃ© Ã  Android 9 |
+| Politique de confidentialitÃ© | URL publique obligatoire (Â§7) |
 
 3. **Fiche Play Store** (Store presence > Fiche principale) :
 
-| Élément | Exigence | Suggestion |
+| Ã‰lÃ©ment | Exigence | Suggestion |
 |---|---|---|
-| Icône | PNG 512×512, 32 bits | icône actuelle (`Resources\AppIcon`) exportée en 512 px |
-| Bannière | PNG 1024×500 | visuel caméra + nom de l'application |
-| Captures téléphone | 2 à 8, min. 320 px | 3 à 5 captures de l'interface (aperçu, délai, ralenti) |
-| Description courte | ≤ 80 caractères | « Caméra à retard : filmez, puis revoyez et enregistrez en ralenti. » |
-| Description complète | ≤ 4000 caractères | délai vidéo, ralenti (30 → 240 fps), MP4 écrit dans `DCIM/Camera` |
+| IcÃ´ne | PNG 512Ã—512, 32 bits | icÃ´ne actuelle (`Resources\AppIcon`) exportÃ©e en 512 px |
+| BanniÃ¨re | PNG 1024Ã—500 | visuel camÃ©ra + nom de l'application |
+| Captures tÃ©lÃ©phone | 2 Ã  8, min. 320 px | 3 Ã  5 captures de l'interface (aperÃ§u, dÃ©lai, ralenti) |
+| Description courte | â‰¤ 80 caractÃ¨res | Â« CamÃ©ra Ã  retard : filmez, puis revoyez et enregistrez en ralenti. Â» |
+| Description complÃ¨te | â‰¤ 4000 caractÃ¨res | dÃ©lai vidÃ©o, ralenti (30 â†’ 240 fps), MP4 Ã©crit dans `DCIM/Camera` |
 | E-mail de contact | obligatoire | adresse suivie |
-| Catégorie | obligatoire | Photographie (ou Lecteurs et éditeurs vidéo) |
+| CatÃ©gorie | obligatoire | Photographie (ou Lecteurs et Ã©diteurs vidÃ©o) |
 
-Ne pas promettre les 120/240 fps « garantis » : la cadence dépend du matériel
-(voir `docs/DEVELOPPEMENT.md` § Cadences d'enregistrement).
+Ne pas promettre les 120/240 fps Â« garantis Â» : la cadence dÃ©pend du matÃ©riel
+(voir `docs/DEVELOPPEMENT.md` Â§ Cadences d'enregistrement).
 
 ---
 
-## 7. Héberger la politique de confidentialité
+## 7. HÃ©berger la politique de confidentialitÃ©
 
-Play exige une **URL publique** accessible sans authentification. La page prête à
+Play exige une **URL publique** accessible sans authentification. La page prÃªte Ã 
 publier est [`privacy.html`](privacy.html) (HTML autonome, mise en page incluse).
 
-> ⚠️ Le dépôt `adrienga-prog/delay-cam` est **privé** : GitHub Pages sur dépôt privé
-> exige un plan payant (Pro/Team). Sinon, créer un petit dépôt **public** dédié.
+> âš ï¸ Le dÃ©pÃ´t `adrienga-prog/delay-cam` est **privÃ©** : GitHub Pages sur dÃ©pÃ´t privÃ©
+> exige un plan payant (Pro/Team). Sinon, crÃ©er un petit dÃ©pÃ´t **public** dÃ©diÃ©.
 
-### Option A — dépôt public dédié (gratuit, recommandé)
+### Option A â€” dÃ©pÃ´t public dÃ©diÃ© (gratuit, recommandÃ©)
 
-1. sur GitHub : *New repository* → nom `gallidelay-legal`, visibilité **Public**,
+1. sur GitHub : *New repository* â†’ nom `gallidelay-legal`, visibilitÃ© **Public**,
    sans README ;
-2. copier `docs/privacy.html` en `index.html` dans ce dépôt, puis pousser :
+2. copier `docs/privacy.html` en `index.html` dans ce dÃ©pÃ´t, puis pousser :
    ```powershell
    # dans un dossier vide
    git init
    Copy-Item "<chemin>\Delay Cam\docs\privacy.html" index.html
-   git add index.html; git commit -m "Politique de confidentialité GalliDelay Cam"
+   git add index.html; git commit -m "Politique de confidentialitÃ© GalliDelay Cam"
    git branch -M main; git remote add origin https://github.com/adrienga-prog/gallidelay-legal.git
    git push -u origin main
    ```
-3. *Settings > Pages* → *Deploy from a branch* → branche `main`, dossier `/ (root)` ;
-4. URL publique (quelques minutes après activation) :
+3. *Settings > Pages* â†’ *Deploy from a branch* â†’ branche `main`, dossier `/ (root)` ;
+4. URL publique (quelques minutes aprÃ¨s activation) :
    **`https://adrienga-prog.github.io/gallidelay-legal/`**
 
-### Option B — ce dépôt devient public
+### Option B â€” ce dÃ©pÃ´t devient public
 
-*Settings > General > Danger zone > Change visibility* → Public, puis
-*Settings > Pages* → branche `main`, dossier **`/docs`**.
+*Settings > General > Danger zone > Change visibility* â†’ Public, puis
+*Settings > Pages* â†’ branche `main`, dossier **`/docs`**.
 URL : `https://adrienga-prog.github.io/delay-cam/privacy.html`
 
-### Option C — garder le dépôt privé
+### Option C â€” garder le dÃ©pÃ´t privÃ©
 
-GitHub Pages sur dépôt privé nécessite GitHub Pro/Team. Même réglage que l'option B
+GitHub Pages sur dÃ©pÃ´t privÃ© nÃ©cessite GitHub Pro/Team. MÃªme rÃ©glage que l'option B
 (branche `main`, dossier `/docs`).
 
 Dans tous les cas, coller l'URL finale dans
-*Configurer votre application > Politique de confidentialité*, puis vérifier qu'elle
-s'ouvre bien dans une fenêtre de navigation privée (aucune authentification).
+*Configurer votre application > Politique de confidentialitÃ©*, puis vÃ©rifier qu'elle
+s'ouvre bien dans une fenÃªtre de navigation privÃ©e (aucune authentification).
 
-Coller cette URL dans *Configurer votre application > Politique de confidentialité*.
+Coller cette URL dans *Configurer votre application > Politique de confidentialitÃ©*.
 
 ---
 
-## 8. Tests internes puis test fermé
+## 8. Tests internes puis test fermÃ©
 
-**Test interne** (immédiat, 100 testeurs, aucun délai) :
+**Test interne** (immÃ©diat, 100 testeurs, aucun dÃ©lai) :
 
-1. *Tests > Test interne > Créer une release* ;
-2. importer le `.aab` produit au §5, ajouter les notes de version ;
-3. déployer, copier le lien d'opt-in et l'installer sur le téléphone de test ;
-4. vérifier sur l'appareil : caméra, délai, enregistrement, lecture du MP4,
-   autorisation caméra, rotation.
+1. *Tests > Test interne > CrÃ©er une release* ;
+2. importer le `.aab` produit au Â§5, ajouter les notes de version ;
+3. dÃ©ployer, copier le lien d'opt-in et l'installer sur le tÃ©lÃ©phone de test ;
+4. vÃ©rifier sur l'appareil : camÃ©ra, dÃ©lai, enregistrement, lecture du MP4,
+   autorisation camÃ©ra, rotation.
 
-**Test fermé** (obligatoire pour un compte personnel) :
+**Test fermÃ©** (obligatoire pour un compte personnel) :
 
-1. *Tests > Test fermé > Créer une piste*, ajouter les adresses e-mail des testeurs
+1. *Tests > Test fermÃ© > CrÃ©er une piste*, ajouter les adresses e-mail des testeurs
    (12 minimum) ;
 2. les testeurs acceptent l'invitation et installent l'application (opt-in continu) ;
-3. attendre **14 jours consécutifs** avec au moins 12 testeurs opt-in ;
-4. *Tableau de bord > Demander l'accès à la production* et répondre au questionnaire
-   (description de l'app, déroulé des tests, retours pris en compte).
+3. attendre **14 jours consÃ©cutifs** avec au moins 12 testeurs opt-in ;
+4. *Tableau de bord > Demander l'accÃ¨s Ã  la production* et rÃ©pondre au questionnaire
+   (description de l'app, dÃ©roulÃ© des tests, retours pris en compte).
 
-Les 14 jours ne démarrent qu'une fois 12 testeurs réellement opt-in : lancer cette
-étape dès que le test interne est concluant, sans attendre la fiche définitive.
+Les 14 jours ne dÃ©marrent qu'une fois 12 testeurs rÃ©ellement opt-in : lancer cette
+Ã©tape dÃ¨s que le test interne est concluant, sans attendre la fiche dÃ©finitive.
 
 ---
 
 ## 9. Passer en production
 
-1. *Production > Créer une release* : importer le même `.aab` (ou une version
-   supérieure), notes de version, *Enregistrer* puis *Examiner la release* ;
-2. corriger les éventuels avertissements de pré-examen (permissions, sécurité des
-   données, classification) ;
-3. *Déployer* : 100 % ou progressif (10 % → 50 % → 100 %) ;
-4. premier examen Google : de quelques heures à 7 jours.
+1. *Production > CrÃ©er une release* : importer le mÃªme `.aab` (ou une version
+   supÃ©rieure), notes de version, *Enregistrer* puis *Examiner la release* ;
+2. corriger les Ã©ventuels avertissements de prÃ©-examen (permissions, sÃ©curitÃ© des
+   donnÃ©es, classification) ;
+3. *DÃ©ployer* : 100 % ou progressif (10 % â†’ 50 % â†’ 100 %) ;
+4. premier examen Google : de quelques heures Ã  7 jours.
 
 ---
 
-## 10. Publier une mise à jour
+## 10. Publier une mise Ã  jour
 
-1. incrémenter la version dans `Directory.Build.props` (`AppVersionMinor` ou
+1. incrÃ©menter la version dans `Directory.Build.props` (`AppVersionMinor` ou
    `AppVersionPatch`) ;
-2. compléter `CHANGELOG.md` ;
+2. complÃ©ter `CHANGELOG.md` ;
 3. commit + tag git `v<ApplicationDisplayVersion>` ;
 4. reconstruire :
    `powershell -ExecutionPolicy Bypass -File scripts\Build-AndroidBundle.ps1` ;
-5. *Production > Créer une release* > importer le nouveau `.aab` (même clé d'upload).
+5. *Production > CrÃ©er une release* > importer le nouveau `.aab` (mÃªme clÃ© d'upload).
 
-Le `versionCode` doit être **strictement supérieur** au dernier code publié ; il est
-calculé automatiquement, donc une simple incrémentation de version suffit.
+Le `versionCode` doit Ãªtre **strictement supÃ©rieur** au dernier code publiÃ© ; il est
+calculÃ© automatiquement, donc une simple incrÃ©mentation de version suffit.
 
 ---
 
-## 11. Pièges connus
+## 11. PiÃ¨ges connus
 
-- **Bundle signé avec la clé de débogage** : Play répond « signed with a debug
-  certificate ». Vérifier que `Signing.props` existe et que `jarsigner -verify`
+- **Bundle signÃ© avec la clÃ© de dÃ©bogage** : Play rÃ©pond Â« signed with a debug
+  certificate Â». VÃ©rifier que `Signing.props` existe et que `jarsigner -verify`
   affiche `CN=GalliDelay Cam`.
-- **`versionCode` déjà utilisé** : incrémenter la version dans
-  `Directory.Build.props`, jamais à la main dans le manifeste.
-- **Package du bundle différent de celui de la fiche Play** : Play refuse l'upload
-  (« *The package name of the uploaded bundle doesn't match* »). Le `ApplicationId`
-  du projet doit correspondre au caractère près à `com.tlbstudio.gallidelaycam`.
-- **Version publique en `alpha`** : pour une première diffusion large, préférer
+- **`versionCode` dÃ©jÃ  utilisÃ©** : incrÃ©menter la version dans
+  `Directory.Build.props`, jamais Ã  la main dans le manifeste.
+- **Package du bundle diffÃ©rent de celui de la fiche Play** : Play refuse l'upload
+  (Â« *The package name of the uploaded bundle doesn't match* Â»). Le `ApplicationId`
+  du projet doit correspondre au caractÃ¨re prÃ¨s Ã  `com.tlbstudio.gallidelaycam`.
+- **Version publique en `alpha`** : pour une premiÃ¨re diffusion large, prÃ©fÃ©rer
   `0.8.0-beta.1` (le suffixe reste visible dans la fiche technique).
-- **Écriture directe dans `DCIM/Camera`** : autorisée à partir d'Android 11. Sur
-  Android 10 (API 29), le chemin direct peut échouer : si cette cible compte,
+- **Ã‰criture directe dans `DCIM/Camera`** : autorisÃ©e Ã  partir d'Android 11. Sur
+  Android 10 (API 29), le chemin direct peut Ã©chouer : si cette cible compte,
   migrer l'enregistrement vers `MediaStore` (`VideoEncoder.cs` /
-  `HighSpeedSurfaceEncoder.cs`, méthode `Start`).
-- **`android:allowBackup="true"`** : réglages et journaux sauvegardés par Android ;
-  passer à `false` si la politique de confidentialité doit exclure toute sauvegarde.
+  `HighSpeedSurfaceEncoder.cs`, mÃ©thode `Start`).
+- **`android:allowBackup="true"`** : rÃ©glages et journaux sauvegardÃ©s par Android ;
+  passer Ã  `false` si la politique de confidentialitÃ© doit exclure toute sauvegarde.
 
 ---
 
 ## 12. Checklist avant chaque envoi
 
-- [ ] `ApplicationId` définitif
-- [ ] version incrémentée + `CHANGELOG.md` + tag git
-- [ ] `Signing.props` présent, `.keystore` et mots de passe sauvegardés
-- [ ] bundle construit, `versionCode` / `targetSdk` contrôlés
-- [ ] testé sur appareil en **Release** (pas seulement en Debug)
-- [ ] politique de confidentialité en ligne
-- [ ] fiche Play complète (icône 512, bannière 1024×500, captures, descriptions)
-- [ ] sécurité des données, classification du contenu, public cible à jour
-- [ ] test interne concluant, puis test fermé 12 testeurs / 14 jours si compte personnel
+- [ ] `ApplicationId` dÃ©finitif
+- [ ] version incrÃ©mentÃ©e + `CHANGELOG.md` + tag git
+- [ ] `Signing.props` prÃ©sent, `.keystore` et mots de passe sauvegardÃ©s
+- [ ] bundle construit, `versionCode` / `targetSdk` contrÃ´lÃ©s
+- [ ] testÃ© sur appareil en **Release** (pas seulement en Debug)
+- [ ] politique de confidentialitÃ© en ligne
+- [ ] fiche Play complÃ¨te (icÃ´ne 512, banniÃ¨re 1024Ã—500, captures, descriptions)
+- [ ] sÃ©curitÃ© des donnÃ©es, classification du contenu, public cible Ã  jour
+- [ ] test interne concluant, puis test fermÃ© 12 testeurs / 14 jours si compte personnel
 
 ---
 
-## 13. Mettre à jour une application déjà publiée
+## 13. Mettre Ã  jour une application dÃ©jÃ  publiÃ©e
 
-Compte développeur : `6918012066542333268` (titulaire `adrienga@outlook.com`).
+Compte dÃ©veloppeur : `6918012066542333268` (titulaire `adrienga@outlook.com`).
 
-Accès direct : <https://play.google.com/console/u/0/developers/6918012066542333268/app-list>
+AccÃ¨s direct : <https://play.google.com/console/u/0/developers/6918012066542333268/app-list>
 
-### 13.1 Les trois règles à ne pas violer
+### 13.1 Les trois rÃ¨gles Ã  ne pas violer
 
-| Règle | Ce qui se passe sinon |
+| RÃ¨gle | Ce qui se passe sinon |
 |---|---|
-| **Même nom de package** que la fiche existante (ne pas toucher à l'`ApplicationId`) | Play traite le fichier comme une autre application : nouvelle fiche, installations et avis perdus |
-| **Même clé d'upload** que la première version | « Your APK or Android App Bundle is signed with the wrong key » |
-| **`versionCode` strictement supérieur** au dernier envoyé | « Version code … has already been used » |
+| **MÃªme nom de package** que la fiche existante (ne pas toucher Ã  l'`ApplicationId`) | Play traite le fichier comme une autre application : nouvelle fiche, installations et avis perdus |
+| **MÃªme clÃ© d'upload** que la premiÃ¨re version | Â« Your APK or Android App Bundle is signed with the wrong key Â» |
+| **`versionCode` strictement supÃ©rieur** au dernier envoyÃ© | Â« Version code â€¦ has already been used Â» |
 
 ### 13.2 Retrouver les informations de la fiche existante
 
-| Information | Où la lire |
+| Information | OÃ¹ la lire |
 |---|---|
 | Nom de package | Play Console > l'application > *Tester et publier* > **Explorateur de bundles** (*App bundle explorer*) ; ou l'URL publique `https://play.google.com/store/apps/details?id=<package>` |
-| Dernier `versionCode` | même écran : colonne *Version code* du dernier bundle envoyé |
-| Empreinte de la clé d'upload | *Tester et publier* > **Intégrité de l'application** (*App integrity*) > *Certificat de clé d'upload* |
+| Dernier `versionCode` | mÃªme Ã©cran : colonne *Version code* du dernier bundle envoyÃ© |
+| Empreinte de la clÃ© d'upload | *Tester et publier* > **IntÃ©gritÃ© de l'application** (*App integrity*) > *Certificat de clÃ© d'upload* |
 
-Le projet a utilisé `com.companyname.delaycam` jusqu'à la `0.8.0`, puis
-`com.tlbstudio.gallidelaycam` à partir de la première publication (fiche Play créée
-le 18/12/2026 ; l'ancien brouillon `com.delaycam` a été supprimé sans avoir été
-publié). Toute mise à jour doit conserver `com.tlbstudio.gallidelaycam`.
+Le projet a utilisÃ© `com.companyname.delaycam` jusqu'Ã  la `0.8.0`, puis
+`com.tlbstudio.gallidelaycam` Ã  partir de la premiÃ¨re publication (fiche Play crÃ©Ã©e
+le 18/12/2026 ; l'ancien brouillon `com.delaycam` a Ã©tÃ© supprimÃ© sans avoir Ã©tÃ©
+publiÃ©). Toute mise Ã  jour doit conserver `com.tlbstudio.gallidelaycam`.
 
-### 13.3 La clé d'upload : trois cas
+### 13.3 La clÃ© d'upload : trois cas
 
-| Situation | Procédure |
+| Situation | ProcÃ©dure |
 |---|---|
-| Le `.keystore`, l'alias et les mots de passe sont encore disponibles | ne rien regénérer ; créer `Signing.props` avec ces valeurs (§4) et construire le bundle |
-| Clé perdue **et Play App Signing activé** | *Intégrité de l'application* > **Demander une réinitialisation de la clé d'upload** ; générer une nouvelle clé (`scripts\New-AndroidKeystore.ps1`), puis suivre les instructions de Google (1 à 2 jours ouvrés) |
-| Clé perdue **et Play App Signing désactivé** | aucune mise à jour possible : il faut publier une nouvelle application (nouvel identifiant) |
+| Le `.keystore`, l'alias et les mots de passe sont encore disponibles | ne rien regÃ©nÃ©rer ; crÃ©er `Signing.props` avec ces valeurs (Â§4) et construire le bundle |
+| ClÃ© perdue **et Play App Signing activÃ©** | *IntÃ©gritÃ© de l'application* > **Demander une rÃ©initialisation de la clÃ© d'upload** ; gÃ©nÃ©rer une nouvelle clÃ© (`scripts\New-AndroidKeystore.ps1`), puis suivre les instructions de Google (1 Ã  2 jours ouvrÃ©s) |
+| ClÃ© perdue **et Play App Signing dÃ©sactivÃ©** | aucune mise Ã  jour possible : il faut publier une nouvelle application (nouvel identifiant) |
 
-Play App Signing est actif quand *Intégrité de l'application* > *Signature d'application*
-affiche une clé détenue par Google.
+Play App Signing est actif quand *IntÃ©gritÃ© de l'application* > *Signature d'application*
+affiche une clÃ© dÃ©tenue par Google.
 
-> La clé de débogage (`CN=Android Debug`, dans
-> `%LOCALAPPDATA%\Xamarin\Mono for Android\debug.keystore`) n'est **jamais** une clé
-> d'upload valide : Play refuse un bundle signé avec elle.
+> La clÃ© de dÃ©bogage (`CN=Android Debug`, dans
+> `%LOCALAPPDATA%\Xamarin\Mono for Android\debug.keystore`) n'est **jamais** une clÃ©
+> d'upload valide : Play refuse un bundle signÃ© avec elle.
 
-### 13.4 Construire le bundle de mise à jour
+### 13.4 Construire le bundle de mise Ã  jour
 
-1. incrémenter la version dans `Directory.Build.props` (`AppVersionPatch`, ou
-   `AppVersionMinor` pour une évolution) ;
-2. compléter `CHANGELOG.md`, commit + tag `v<version>` ;
+1. incrÃ©menter la version dans `Directory.Build.props` (`AppVersionPatch`, ou
+   `AppVersionMinor` pour une Ã©volution) ;
+2. complÃ©ter `CHANGELOG.md`, commit + tag `v<version>` ;
 3. construire :
 
 ```powershell
-# versionCode calculé (0.9.0 -> 900)
+# versionCode calculÃ© (0.9.0 -> 900)
 powershell -ExecutionPolicy Bypass -File scripts\Build-AndroidBundle.ps1
 
-# si le versionCode publié est supérieur au code calculé, le forcer :
+# si le versionCode publiÃ© est supÃ©rieur au code calculÃ©, le forcer :
 powershell -ExecutionPolicy Bypass -File scripts\Build-AndroidBundle.ps1 -VersionCode 1500
 ```
 
-4. contrôler la ligne `manifeste : versionCode=…` : elle doit être **supérieure** au
-   dernier code publié (lu au §13.2). Le script échoue volontairement si le
-   manifeste ne correspond pas — le SDK Android met le manifeste en cache et
-   réutilise sinon l'ancienne version.
+4. contrÃ´ler la ligne `manifeste : versionCode=â€¦` : elle doit Ãªtre **supÃ©rieure** au
+   dernier code publiÃ© (lu au Â§13.2). Le script Ã©choue volontairement si le
+   manifeste ne correspond pas â€” le SDK Android met le manifeste en cache et
+   rÃ©utilise sinon l'ancienne version.
 
 
-### 13.5 Envoyer la mise à jour (pas à pas)
+### 13.5 Envoyer la mise Ã  jour (pas Ã  pas)
 
-1. Play Console > **Toutes les applications** > l'application concernée ;
+1. Play Console > **Toutes les applications** > l'application concernÃ©e ;
 2. *Tester et publier* > *Tests* > **Test interne** (*Internal testing*) : l'envoi
-   est validé en quelques minutes, sans revue complète ;
-3. **Créer une release** (*Create new release*) ;
-4. *App bundles* > **Importer** > sélectionner le `.aab` de `artifacts\` ;
-5. renseigner les **notes de version** (français) ;
+   est validÃ© en quelques minutes, sans revue complÃ¨te ;
+3. **CrÃ©er une release** (*Create new release*) ;
+4. *App bundles* > **Importer** > sÃ©lectionner le `.aab` de `artifacts\` ;
+5. renseigner les **notes de version** (franÃ§ais) ;
 6. **Suivant** > **Enregistrer** > **Examiner la release** : corriger tout
-   avertissement rouge (versionCode, clé, API cible, sécurité des données) ;
-7. **Déployer** (*Start rollout*) sur le canal interne ;
-8. ouvrir le lien d'opt-in sur un appareil de test, installer, vérifier
-   (caméra, délai, enregistrement, lecture MP4) ;
-9. quand le test est concluant : *Production* > **Créer une release** > le bundle
-   déjà envoyé est proposé (aucun nouveau fichier à envoyer) > notes de version >
-   **Déployer** (10-20 %, puis 100 % une fois les statistiques saines).
+   avertissement rouge (versionCode, clÃ©, API cible, sÃ©curitÃ© des donnÃ©es) ;
+7. **DÃ©ployer** (*Start rollout*) sur le canal interne ;
+8. ouvrir le lien d'opt-in sur un appareil de test, installer, vÃ©rifier
+   (camÃ©ra, dÃ©lai, enregistrement, lecture MP4) ;
+9. quand le test est concluant : *Production* > **CrÃ©er une release** > le bundle
+   dÃ©jÃ  envoyÃ© est proposÃ© (aucun nouveau fichier Ã  envoyer) > notes de version >
+   **DÃ©ployer** (10-20 %, puis 100 % une fois les statistiques saines).
 
-La revue d'une mise à jour prend en général quelques heures (jusqu'à quelques jours
+La revue d'une mise Ã  jour prend en gÃ©nÃ©ral quelques heures (jusqu'Ã  quelques jours
 pour un changement d'autorisations ou de politique).
 
-### 13.6 Erreurs Play fréquentes
+### 13.6 Erreurs Play frÃ©quentes
 
 | Message | Cause | Correctif |
 |---|---|---|
-| `Version code N has already been used` | `versionCode` déjà publié | incrémenter la version ou relancer avec `-VersionCode <N+1>` |
-| `signed with the wrong key` / `Upload key certificate does not match` | clé différente de la première version | retrouver la bonne clé, sinon réinitialisation (§13.3) |
-| `signed with a debug certificate` | `Signing.props` absent ou ignoré | §4, puis reconstruire |
-| `Your app currently targets API level …` | cible trop ancienne | le projet cible 36, vérifier `targetSdk` affiché par le script |
-| `App bundle was not signed` | build lancé sans `Signing.props` | idem « debug certificate » |
+| `Version code N has already been used` | `versionCode` dÃ©jÃ  publiÃ© | incrÃ©menter la version ou relancer avec `-VersionCode <N+1>` |
+| `signed with the wrong key` / `Upload key certificate does not match` | clÃ© diffÃ©rente de la premiÃ¨re version | retrouver la bonne clÃ©, sinon rÃ©initialisation (Â§13.3) |
+| `signed with a debug certificate` | `Signing.props` absent ou ignorÃ© | Â§4, puis reconstruire |
+| `Your app currently targets API level â€¦` | cible trop ancienne | le projet cible 36, vÃ©rifier `targetSdk` affichÃ© par le script |
+| `App bundle was not signed` | build lancÃ© sans `Signing.props` | idem Â« debug certificate Â» |
 
-### 13.7 Vérifier que la bonne version est publiée
+### 13.7 VÃ©rifier que la bonne version est publiÃ©e
 
-- Play Console > *App bundle explorer* : le `versionCode` affiché doit être celui du
+- Play Console > *App bundle explorer* : le `versionCode` affichÃ© doit Ãªtre celui du
   bundle construit ;
-- sur l'appareil : la page « Infos » de l'application affiche la version installée
-  (également écrite au démarrage dans le journal, catégorie `App`) ;
-- Play Store > fiche > *À propos de cette application* > version.
+- sur l'appareil : la page Â« Infos Â» de l'application affiche la version installÃ©e
+  (Ã©galement Ã©crite au dÃ©marrage dans le journal, catÃ©gorie `App`) ;
+- Play Store > fiche > *Ã€ propos de cette application* > version.
 
 ### 13.8 Ce qui ne s'applique plus
 
-Le test fermé de **12 testeurs pendant 14 jours** (§3, §8) concerne uniquement
-l'ouverture d'un compte personnel **avant sa première mise en production**. Une
-application déjà publiée n'a plus à le refaire : seuls les canaux internes/fermés
+Le test fermÃ© de **12 testeurs pendant 14 jours** (Â§3, Â§8) concerne uniquement
+l'ouverture d'un compte personnel **avant sa premiÃ¨re mise en production**. Une
+application dÃ©jÃ  publiÃ©e n'a plus Ã  le refaire : seuls les canaux internes/fermÃ©s
 restent utiles pour valider une version avant de la diffuser.
 
 ---
 
-## 14. Passage en production — état de la release 0.9.0
+## 14. Passage en production â€” Ã©tat de la release 0.9.0
 
 | Point | Valeur |
 |---|---|
 | `versionName` / `versionCode` | `0.9.0-beta.1` / **900** |
 | Package | `com.tlbstudio.gallidelaycam` |
-| Bundle | `artifacts\GalliDelayCam-0.9.0-beta.1-vc900.aab` |
-| Signature | clé d'upload déclarée dans `Signing.props` (`META-INF/*.RSA` dans le bundle) |
-| Politique de confidentialité | <https://adrienga-prog.github.io/delay-cam/> |
+| Bundle | `artifacts\GDCam-0.9.0-beta.1-vc900.aab` |
+| Signature | clÃ© d'upload dÃ©clarÃ©e dans `Signing.props` (`META-INF/*.RSA` dans le bundle) |
+| Politique de confidentialitÃ© | <https://adrienga-prog.github.io/delay-cam/> |
 | Cible | `targetSdk 36`, `minSdk 24`, 64 bits |
-| Réglages de build | `AndroidPackageFormat=aab`, `RunAOTCompilation=true`, `AndroidLinkMode=SdkOnly` (figés dans le `.csproj` pour toute configuration Release) |
+| RÃ©glages de build | `AndroidPackageFormat=aab`, `RunAOTCompilation=true`, `AndroidLinkMode=SdkOnly` (figÃ©s dans le `.csproj` pour toute configuration Release) |
 
-### 14.1 Checklist avant « Déployer » en production
+### 14.1 Checklist avant Â« DÃ©ployer Â» en production
 
 - [ ] `scripts\Build-AndroidBundle.ps1` affiche `manifeste : versionCode=900` ;
-- [ ] le bundle est **signé** (erreur Play sinon : `signed with a debug certificate`) ;
-- [ ] passage par le **test fermé** : installation, aperçu, délai, enregistrement,
-      lecture du MP4 dans la galerie, nommage `DelayCam - 01 - …` ;
-- [ ] fiche Play : icône **512×512**, au moins 2 captures 1080×1920, description courte
-      et longue, graphisme de bannière ;
-- [ ] *Sécurité des données* → « aucune donnée collectée » (cohérent avec la politique) ;
-- [ ] *Classification du contenu* et *Public cible* renseignés ;
-- [ ] URL de la politique de confidentialité accessible sans compte ;
-- [ ] diffusion progressive (10-20 %, puis 100 % après 24-48 h sans anomalie).
+- [ ] le bundle est **signÃ©** (erreur Play sinon : `signed with a debug certificate`) ;
+- [ ] passage par le **test fermÃ©** : installation, aperÃ§u, dÃ©lai, enregistrement,
+      lecture du MP4 dans la galerie, nommage `DelayCam - 01 - â€¦` ;
+- [ ] fiche Play : icÃ´ne **512Ã—512**, au moins 2 captures 1080Ã—1920, description courte
+      et longue, graphisme de banniÃ¨re ;
+- [ ] *SÃ©curitÃ© des donnÃ©es* â†’ Â« aucune donnÃ©e collectÃ©e Â» (cohÃ©rent avec la politique) ;
+- [ ] *Classification du contenu* et *Public cible* renseignÃ©s ;
+- [ ] URL de la politique de confidentialitÃ© accessible sans compte ;
+- [ ] diffusion progressive (10-20 %, puis 100 % aprÃ¨s 24-48 h sans anomalie).
 
-### 14.2 Après le déploiement
+### 14.2 AprÃ¨s le dÃ©ploiement
 
 - Surveiller *Android vitals* (crashs/ANR) et les avis Play ;
-- un rapport terrain se récupère depuis l'application : appui sur la ligne de statut →
-  *Diagnostic* → *Partager le fichier de log* (les traces `Debug` sont désactivées en
-  Release, mais les événements caméra/encodage et les erreurs restent écrites) ;
-- conserver l'`.aab` et le tag git `v0.9.0-beta.1` : seule copie exacte de ce qui a été
-  publié.
+- un rapport terrain se rÃ©cupÃ¨re depuis l'application : appui sur la ligne de statut â†’
+  *Diagnostic* â†’ *Partager le fichier de log* (les traces `Debug` sont dÃ©sactivÃ©es en
+  Release, mais les Ã©vÃ©nements camÃ©ra/encodage et les erreurs restent Ã©crites) ;
+- conserver l'`.aab` et le tag git `v0.9.0-beta.1` : seule copie exacte de ce qui a Ã©tÃ©
+  publiÃ©.
 
 ### 14.3 APK de test (hors Play)
 
-Play n'accepte que l'`.aab`, mais un **APK signé** reste pratique pour installer
-l'application à la main sur un appareil :
+Play n'accepte que l'`.aab`, mais un **APK signÃ©** reste pratique pour installer
+l'application Ã  la main sur un appareil :
 
 ```powershell
-# APK Release signé (même clé d'upload que le bundle)
+# APK Release signÃ© (mÃªme clÃ© d'upload que le bundle)
 dotnet build "Delay Cam.csproj" -t:Build -f net10.0-android -c Release -p:AndroidPackageFormat=apk
 
-# résultat : bin\Release\net10.0-android\com.tlbstudio.gallidelaycam-Signed.apk
+# rÃ©sultat : bin\Release\net10.0-android\com.tlbstudio.gallidelaycam-Signed.apk
 adb install -r "bin\Release\net10.0-android\com.tlbstudio.gallidelaycam-Signed.apk"
 ```
 
-Vérification de la signature (JDK du SDK Android) :
+VÃ©rification de la signature (JDK du SDK Android) :
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Android\openjdk\jdk-21.0.13.1'
@@ -489,32 +489,32 @@ $env:JAVA_HOME = 'C:\Program Files\Android\openjdk\jdk-21.0.13.1'
     verify --print-certs "bin\Release\net10.0-android\com.tlbstudio.gallidelaycam-Signed.apk"
 ```
 
-Attendu : `CN=GalliDelay Cam, OU=Android, O=Galli, C=FR` et le même `versionCode` que
-l'`.aab`. L'APK ne doit **jamais** être déposé sur Play.
+Attendu : `CN=GalliDelay Cam, OU=Android, O=Galli, C=FR` et le mÃªme `versionCode` que
+l'`.aab`. L'APK ne doit **jamais** Ãªtre dÃ©posÃ© sur Play.
 
-### 14.4 Avertissements Play à l'import du bundle
+### 14.4 Avertissements Play Ã  l'import du bundle
 
-Deux avertissements (non bloquants) apparaissent à chaque envoi :
+Deux avertissements (non bloquants) apparaissent Ã  chaque envoi :
 
 | Avertissement | Cause | Action |
 |---|---|---|
-| « Aucun fichier de désobscurcissement n'est associé à cet App Bundle » | Play ne reçoit aucun `mapping.txt` | **Sans objet** : le code managé .NET n'est pas obfusqué, et R8 tourne avec `-dontobfuscate` pour la couche Java générée (les noms doivent rester stables pour la liaison JNI). Il n'existe donc pas de mapping à fournir ; l'avertissement est informatif. |
-| « Cet App Bundle contient du code natif, et vous n'avez pas importé de symboles de débogage » | Le bundle embarque `libmonodroid.so`, `libmonosgen-2.0.so` et 89 `libaot-*.dll.so` par ABI | Importer **`artifacts\<nom>-native-symbols.zip`** dans le champ *Symboles de débogage natif* de la page de release. |
+| Â« Aucun fichier de dÃ©sobscurcissement n'est associÃ© Ã  cet App Bundle Â» | Play ne reÃ§oit aucun `mapping.txt` | **Sans objet** : le code managÃ© .NET n'est pas obfusquÃ©, et R8 tourne avec `-dontobfuscate` pour la couche Java gÃ©nÃ©rÃ©e (les noms doivent rester stables pour la liaison JNI). Il n'existe donc pas de mapping Ã  fournir ; l'avertissement est informatif. |
+| Â« Cet App Bundle contient du code natif, et vous n'avez pas importÃ© de symboles de dÃ©bogage Â» | Le bundle embarque `libmonodroid.so`, `libmonosgen-2.0.so` et 89 `libaot-*.dll.so` par ABI | Importer **`artifacts\<nom>-native-symbols.zip`** dans le champ *Symboles de dÃ©bogage natif* de la page de release. |
 
 Le zip de symboles est produit **automatiquement** par
 `scripts\Build-AndroidBundle.ps1` (16 Mo environ, 184 fichiers) :
 
 ```
-arm64-v8a\libaot-Delay Cam.dll.so        ← obj\…\android-arm64\aot\*.dll.so (non strippés)
+arm64-v8a\libaot-Delay Cam.dll.so        â† obj\â€¦\android-arm64\aot\*.dll.so (non strippÃ©s)
 arm64-v8a\libaot-System.Private.CoreLib.dll.so
 arm64-v8a\libassembly-store.so
 arm64-v8a\libxamarin-app.so
 arm64-v8a\libxamarin-app.dbg.so
-x86_64\…                                 ← idem pour l'autre ABI
+x86_64\â€¦                                 â† idem pour l'autre ABI
 ```
 
-Les bibliothèques du runtime (`libmonodroid.so`, `libmonosgen-2.0.so`,
-`libSystem.*.Native.so`) proviennent des packs .NET déjà strippés : elles ne sont pas
+Les bibliothÃ¨ques du runtime (`libmonodroid.so`, `libmonosgen-2.0.so`,
+`libSystem.*.Native.so`) proviennent des packs .NET dÃ©jÃ  strippÃ©s : elles ne sont pas
 dans le zip, et Play accepte un envoi partiel.
 
 
