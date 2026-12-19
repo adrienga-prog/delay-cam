@@ -491,6 +491,52 @@ namespace Delay_Cam.Platforms.Android.Camera
         public float CurrentZoom => _zoomRatio;
 
         /// <summary>
+        /// Plafond de zoom en session contrainte (60/120/240 fps).
+        ///
+        /// Dans une session contrainte le HAL **ne change pas d'objectif** : au-delà de
+        /// ce facteur, tout n'est plus que recadrage numérique du grand-angle et l'image
+        /// devient floue (« de la paté »), alors qu'en 30 fps le téléphone bascule sur son
+        /// téléobjectif. On plafonne donc le ralenti à ~2×, ce qu'un capteur 720p tient
+        /// encore proprement.
+        /// </summary>
+        private const float HighSpeedMaxZoom = 2.0f;
+
+        private float _sensorMinZoom = 1f;
+        private float _sensorMaxZoom = 1f;
+
+        /// <summary>
+        /// Applique la plage de zoom du mode courant : plage complète du capteur en normal,
+        /// plafonnée en haute cadence. Prévenu l'UI (ruban gradué + pilule).
+        /// </summary>
+        private void ApplyZoomLimitForMode()
+        {
+            float targetMax = _highSpeed
+                ? Math.Min(_sensorMaxZoom, MathF.Max(_sensorMinZoom, HighSpeedMaxZoom))
+                : _sensorMaxZoom;
+
+            if (Math.Abs(targetMax - _maxZoom) < 0.001f) return;
+
+            _maxZoom = targetMax;
+
+            if (_zoomRatio > _maxZoom)
+            {
+                _zoomRatio = _maxZoom;
+
+                if (_running && _highSpeed)
+                {
+                    UpdateHighSpeedZoom();
+                }
+            }
+
+            LogHub.Camera.Info(_highSpeed
+                ? $"Zoom plafonné à {_maxZoom:0.0}× en haute cadence (le HAL ne change pas " +
+                  $"d'objectif en session contrainte) — plage capteur {_sensorMinZoom:0.0}-{_sensorMaxZoom:0.0}×"
+                : $"Zoom rendu à la plage du capteur : {_sensorMinZoom:0.0}-{_sensorMaxZoom:0.0}×");
+
+            CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
         /// Applique un facteur de zoom. Le pipeline n'est pas recréé : seule la requête
         /// répétée est réémise. Sur une caméra logique (plusieurs objectifs), c'est le
         /// service caméra qui change d'objectif selon le facteur — comportement de
@@ -705,6 +751,10 @@ namespace Delay_Cam.Platforms.Android.Camera
                     {
                         ResolveFpsRange(_characteristics);
                     }
+
+                    // Le ralenti n'a pas le droit de zoomer comme le mode normal : le HAL
+                    // ne change pas d'objectif dans une session contrainte.
+                    ApplyZoomLimitForMode();
                 }
 
                 if (_highSpeed)
@@ -1757,6 +1807,10 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
 
             if (cameraChanged) _zoomRatio = 1f;
+
+            _sensorMinZoom = _minZoom;
+            _sensorMaxZoom = _maxZoom;
+
             _zoomRatio = Math.Clamp(_zoomRatio, _minZoom, Math.Max(_minZoom, _maxZoom));
         }
 

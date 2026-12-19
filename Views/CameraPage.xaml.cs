@@ -89,6 +89,10 @@ namespace Delay_Cam.Views
                 ZoomRuler.MaxZoom = max;
                 ZoomRuler.SetZoom(Math.Clamp(1f, min, max));
 
+                // Le moteur suit la même valeur : sans cela l'UI affichait 1× alors que le
+                // moteur restait bloqué au plafond du mode précédent.
+                CameraView.SetZoom(ZoomRuler.Zoom);
+
                 // Le ruban n'a de sens que si le capteur sait zoomer.
                 ZoomOverlay.IsVisible = max > 1.001f || min < 0.999f;
                 ZoomLabel.Text = $"{ZoomRuler.Zoom:0.0}×";

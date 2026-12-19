@@ -128,15 +128,16 @@ Débit de la taille 1920x1080 : 30 fps max (frame minimale 33333 µs)
 | Plages AE normales | `[10-10] [15-15] [24-24] [10-30] [30-30]` → **30 fps max** hors session contrainte |
 | Haute cadence annoncée | `1280x720` et `1920x1080`, plages `[30-120] [60-120] [120-120] [30-240] [60-240] [240-240]` |
 | Session contrainte | acceptée, rafale de 1 requête, encodeur alimenté (~100-200 images/s) |
-| Aperçu de la session contrainte | **noir** : ~200 images/s arrivent sur la SurfaceTexture mais l'échantillon du framebuffer plafonne à 11/255, contre 130/255 pour la même scène en 30 fps |
-| Zoom en session contrainte | fonctionnel (rafale reconstruite), journalisé `Zoom au défilement : N×` |
+| Aperçu de la session contrainte | **très sombre** : ~200 images/s arrivent sur la SurfaceTexture, mesure 13-16/255 contre 128-130/255 pour la même scène en 30 fps (mode haute cadence moins sensible + exposition bornée par la durée de frame) |
+| Zoom en session contrainte | plafonné à **2,0×** : le HAL ne change pas d'objectif dans une session contrainte, au-delà c'est du recadrage numérique flou |
 | Retour en 30 fps | rendu réinitialisé ; sur ce modèle l'image peut rester noire jusqu'à un changement de caméra (état du HAL après session contrainte) |
 
-Conséquence : sur ce modèle, 60/120/240 fps **fonctionnent pour l'encodage** mais l'aperçu
-de la session contrainte n'est pas affichable (limitation du HAL MagicOS). L'application
-l'annonce explicitement (« Haute cadence : aperçu noir (limitation du HAL) ») et rétablit
-l'image au retour en 30 fps. Pour la vraie commutation d'objectifs, il faut une caméra
-logique (Pura et la plupart des flagships) — le HONOR n'en expose pas.
+Conséquence : sur ce modèle, 60/120/240 fps **fonctionnent** (encodage + aperçu), mais
+l'image est beaucoup plus sombre qu'en 30 fps (mode haute cadence moins sensible) et le
+zoom est plafonné à 2× pour éviter le recadrage numérique flou. Le message d'alerte
+« aperçu noir » ne subsiste que pour les HAL qui livrent réellement du noir (mesure
+multi-zones de 16×16 avec seuil 8/255). Pour la vraie commutation d'objectifs, il faut une
+caméra logique (Pura et la plupart des flagships) — le HONOR n'en expose pas.
 
 ## Limites connues
 

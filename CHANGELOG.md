@@ -44,6 +44,24 @@ Nouvelle fonctionnalité (zoom) + correction de comportement de la bascule camé
 - Conséquence : le 60 fps passe désormais par une session **normale** (plage AE
   `[60,60]`) quand elle existe, sans dépendre du chemin contraint, plus fragile.
 
+### Corrigé — fausse alerte « aperçu noir » et zoom démesuré en ralenti
+- **Fausse alerte** : le détecteur ne lisait **qu'un patch 8×8 dans un coin** avec un seuil
+  de 40/255. Une zone sombre de l'image suffisait donc à afficher « Haute cadence :
+  aperçu noir (limitation du HAL) » alors que l'aperçu était parfait. Désormais :
+  **5 zones de 16×16** (4 coins + centre), au moins 30 images reçues et 5 s d'attente,
+  seuil 8/255 (noir complet uniquement). Le journal donne la mesure :
+  `Aperçu haute cadence confirmé (276 images, max 13/255 sur 5 zones)`.
+- **Diagnostic corrigé** : en session contrainte le HONOR mesure 13-16/255 contre
+  128-130/255 en 30 fps sur la même scène. L'image n'est donc pas « remplie de noir » par
+  le HAL, elle est **très sombre** : le mode haute cadence perd en sensibilité et
+  l'exposition est bornée par la durée de frame (1/60 à 1/120 s). C'est physique.
+- **Zoom plafonné à 2,0× en ralenti** (`ApplyZoomLimitForMode`) : en session contrainte le
+  HAL ne change pas d'objectif, donc au-delà de 2× il n'y a plus que du recadrage
+  numérique du grand-angle — l'image devient floue alors qu'en 30 fps le téléphone bascule
+  sur son téléobjectif. Le ruban gradué et la pilule adoptent la plage du mode
+  (1×-2× en ralenti, plage complète du capteur en 30 fps) et le moteur est resynchronisé
+  (`CameraView.SetZoom` dans `ApplyZoomRange`).
+
 ### Artefacts renommés
 - Les livrables s'appellent désormais `GDCam-<version>-vc<code>.aab`,
   `GDCam-<version>-vc<code>-native-symbols.zip` et `GDCam-<version>-vc<code>.apk`

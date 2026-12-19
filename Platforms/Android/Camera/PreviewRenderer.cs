@@ -560,7 +560,11 @@ namespace Delay_Cam.Platforms.Android.Camera
         private void CheckExternalBlackness()
         {
             if (_externalBlackChecked) return;
-            if (Interlocked.Read(ref _externalFrames) == 0) return;
+
+            // Un seul échantillon dans un coin donnait des faux positifs (zone sombre de
+            // l'image alors que l'aperçu est parfaitement affiché). On teste 5 zones
+            // réparties et il faut que TOUTES soient noires pour conclure.
+            if (Interlocked.Read(ref _externalFrames) < 30) return;
 
             long now = global::Android.OS.SystemClock.ElapsedRealtime();
 
@@ -570,35 +574,52 @@ namespace Delay_Cam.Platforms.Android.Camera
                 return;
             }
 
-            if (now - _externalBlackSinceMs < 4000) return;
+            if (now - _externalBlackSinceMs < 5000) return;
 
             _externalBlackChecked = true;
 
             try
             {
-                _sampleBuffer ??= JavaNio.ByteBuffer.AllocateDirect(8 * 8 * 4);
-                _sampleBuffer.Clear();
+                const int patch = 16;
+                int width = Math.Max(patch, _viewWidth);
+                int height = Math.Max(patch, _viewHeight);
 
-                GLES20.GlReadPixels(0, 0, 8, 8, GLES20.GlRgba, GLES20.GlUnsignedByte, _sampleBuffer);
-                _sampleBuffer.Position(0);
+                int[] xs = [0, width - patch, 0, width - patch, (width - patch) / 2];
+                int[] ys = [0, 0, height - patch, height - patch, (height - patch) / 2];
+
+                _sampleBuffer ??= JavaNio.ByteBuffer.AllocateDirect(patch * patch * 4);
 
                 int max = 0;
-                for (int i = 0; i < 8 * 8; i++)
-                {
-                    int r = _sampleBuffer.Get() & 0xFF;
-                    int g = _sampleBuffer.Get() & 0xFF;
-                    int b = _sampleBuffer.Get() & 0xFF;
-                    _sampleBuffer.Get();
 
-                    max = Math.Max(max, Math.Max(r, Math.Max(g, b)));
+                for (int zone = 0; zone < xs.Length; zone++)
+                {
+                    _sampleBuffer.Clear();
+
+                    GLES20.GlReadPixels(
+                        xs[zone], ys[zone], patch, patch,
+                        GLES20.GlRgba, GLES20.GlUnsignedByte, _sampleBuffer);
+
+                    _sampleBuffer.Position(0);
+
+                    for (int i = 0; i < patch * patch; i++)
+                    {
+                        int r = _sampleBuffer.Get() & 0xFF;
+                        int g = _sampleBuffer.Get() & 0xFF;
+                        int b = _sampleBuffer.Get() & 0xFF;
+                        _sampleBuffer.Get();
+
+                        max = Math.Max(max, Math.Max(r, Math.Max(g, b)));
+                    }
                 }
 
-                // Seuil : une image exploitable dépasse largement 40 dans sa zone claire.
-                // En dessous, l'écran est noir (le HAL livre des images vides) — on ne
-                // laisse pas l'utilisateur devant un aperçu inutilisable.
-                if (max > 40)
+                // Seuil très bas : on ne dénonce que le noir **complet** (surface jamais
+                // remplie). Une image simplement sombre (capteur à 60 fps en basse lumière,
+                // mesurée à 16/255 sur le HONOR) ne doit pas déclencher d'alerte.
+                if (max >= 8)
                 {
-                    AppLog.Info("GL", $"Aperçu haute cadence confirmé (échantillon max={max}/255)");
+                    AppLog.Info("GL",
+                        $"Aperçu haute cadence confirmé ({Interlocked.Read(ref _externalFrames)} images, " +
+                        $"max {max}/255 sur 5 zones)");
                     return;
                 }
 
@@ -606,12 +627,9 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 AppLog.Error("GL",
                     $"Aperçu noir en haute cadence malgré {frames} images reçues " +
-                    $"(échantillon max={max}/255) : le HAL livre des images vides à la " +
-                    "SurfaceTexture d'aperçu → repasser en 30 fps pour retrouver l'image");
+                    $"(5 zones échantillonnées, max {max}/255) : le HAL remplit la SurfaceTexture " +
+                    "avec du noir → repasser en 30 fps pour retrouver l'image");
 
-                // On ne redémarre PAS le pipeline : sur ce HAL, une session normale qui
-                // suit une session contrainte reste noire jusqu'au changement de caméra.
-                // On explique donc l'état au lieu d'aggraver.
                 Engine?.ReportStatus("Haute cadence : aperçu noir (limitation du HAL) — repasser en 30 fps");
             }
             catch (Exception ex)
