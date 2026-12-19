@@ -16,7 +16,8 @@ namespace Delay_Cam.Views
         private bool _isRunning;
         private int _delayedModeGeneration;
 
-        private float _pinchStartZoom = 1f;
+        private float _pinchBaseZoom = 1f;
+        private float _pinchAccumulated = 1f;
         private float _lastZoomSent = 1f;
         private DateTime _lastZoomSentAt = DateTime.MinValue;
         private int _delaySeconds = 5;
@@ -105,19 +106,25 @@ namespace Delay_Cam.Views
             switch (e.Status)
             {
                 case GestureStatus.Started:
-                    _pinchStartZoom = ZoomRuler.Zoom;
+                    _pinchBaseZoom = ZoomRuler.Zoom;
+                    _pinchAccumulated = 1f;
                     break;
 
                 case GestureStatus.Running:
                 {
-                    float target = (float)Math.Clamp(_pinchStartZoom * e.Scale, min, max);
+                    // MAUI fournit un facteur INCRÉMENTAL (≈1,0 à chaque événement) : il
+                    // faut l'accumuler sur la durée du geste, sinon le zoom ne bouge
+                    // quasiment pas (c'était le bug : la valeur restait proche de 1).
+                    _pinchAccumulated *= (float)e.Scale;
+
+                    float target = (float)Math.Clamp(_pinchBaseZoom * _pinchAccumulated, min, max);
 
                     ZoomRuler.SetZoom(target);
                     ZoomLabel.Text = $"{target:0.0}×";
 
                     var now = DateTime.UtcNow;
-                    if (Math.Abs(target - _lastZoomSent) >= 0.02f
-                        || (now - _lastZoomSentAt).TotalMilliseconds >= 120)
+                    if (Math.Abs(target - _lastZoomSent) >= 0.01f
+                        || (now - _lastZoomSentAt).TotalMilliseconds >= 100)
                     {
                         _lastZoomSent = target;
                         _lastZoomSentAt = now;
@@ -129,9 +136,11 @@ namespace Delay_Cam.Views
 
                 case GestureStatus.Completed:
                 case GestureStatus.Canceled:
-                    // On garantit que le moteur est exactement sur la valeur affichée.
+                    // On garantit que le moteur est exactement sur la valeur affichée, et on
+                    // trace le résultat du geste (Info : visible dans le journal terrain).
                     CameraView.SetZoom(ZoomRuler.Zoom);
                     ZoomLabel.Text = $"{ZoomRuler.Zoom:0.0}×";
+                    LogService.Info("CameraPage", $"Zoom au pincement : {ZoomRuler.Zoom:0.0}×");
                     break;
             }
         }

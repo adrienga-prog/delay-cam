@@ -115,7 +115,7 @@ namespace Delay_Cam.Controls
                 }
 
                 // Repère central (facteur courant).
-                canvas.FillColor = Color.FromArgb("#4CAF50");
+                canvas.FillColor = Colors.White;
                 canvas.FillRoundedRectangle(centerX - 1.5f, rect.Top + 4, 3f, rect.Height - 8, 1.5f);
 
                 canvas.RestoreState();
