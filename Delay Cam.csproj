@@ -142,11 +142,12 @@
             ico\appicon_clair.png / ico\appicon_sombre.png (fond noir rendu transparent,
             sinon les coins de la vignette apparaissent en noir sur le masque rond).
 
-            ForegroundScale 0,72 : une icône adaptative Android mesure 108 dp mais le
-            lanceur ne montre que les 72 dp centraux (masque) ; au-delà, l'image est
-            rognée — d'où l'impression d'icône « trop grande qui déborde ». À 0,72 le
-            cadran (≈ 85 % de la vignette) tient dans la zone visible avec une marge
-            régulière.
+            ForegroundScale 0,55 : une icône adaptative Android mesure 108 dp mais le
+            lanceur ne montre que les 72 dp centraux (masque). À 0,72 le cadran occupait
+            94 % de la zone visible : l'icône semblait « déborder », sans marge (l'icône
+            de l'app tachymètre, au même format de source, laisse ~25 % de marge). À 0,55
+            la vignette mesure 59 dp et le cadran 51,6 dp, soit 72 % de la zone visible —
+            proportions habituelles d'une icône de lanceur.
             Color = fond de l'icône (même ardoise que l'application).
             L'ancien dossier Resources\AppIcon (appicon.svg + icon.png) est supprimé :
             il restait pris en compte par les inclusions par défaut de MAUI et produisait
@@ -154,7 +155,7 @@
         -->
         <MauiIcon Include="ico\appicon_clair.png"
                   Link="appicon.png"
-                  ForegroundScale="0.72"
+                  ForegroundScale="0.55"
                   Color="#455A64" />
 
         <!-- Splash Screen -->

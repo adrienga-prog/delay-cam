@@ -18,6 +18,22 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.14-beta.1] - 2026-12-20
+
+Icône ramenée à des proportions normales : 72 % de la zone visible au lieu de 94 %.
+`versionCode` **1014**.
+
+### Corrigé — icône encore trop grosse
+- `ForegroundScale` **0,72 → 0,55** : le cadran occupe maintenant **51,5 dp sur les
+  72 dp visibles** (72 %) et la vignette 59 dp, laissant ≈ 6 dp de marge de chaque côté.
+  À 0,72 l'icône remplissait tout le masque, sans marge visible, contrairement à une
+  icône de lanceur standard (comparaison avec l'app tachymètre, même type de source).
+- `scripts/Generate-NightIcons.ps1` : valeur par défaut alignée sur 0,55, avec
+  avertissement explicite « doit rester identique au `ForegroundScale` du `.csproj` » ;
+  les icônes de nuit ont été régénérées à la même échelle.
+
+---
+
 ## [0.10.13-beta.1] - 2026-12-20
 
 Icône d'application **différente en mode sombre** : la variante `sombre.png` est enfin

@@ -50,9 +50,10 @@ seuls embarqués :
 | `ico/appicon_clair.png` | icône du thème clair — `<MauiIcon>` de `Delay Cam.csproj` |
 | `ico/appicon_sombre.png` | icône du thème sombre — source de `scripts/Generate-NightIcons.ps1` |
 
-Le `.csproj` fixe `ForegroundScale="0.72"` et `Color="#455A64"` : une icône adaptative
-mesure 108 dp mais Android n'en affiche que les **72 dp centraux** ; une vignette à 100 %
-serait rognée (impression que « l'icône déborde »).
+Le `.csproj` fixe `ForegroundScale="0.55"` et `Color="#455A64"` : une icône adaptative
+mesure 108 dp mais Android n'en affiche que les **72 dp centraux**. À 0,55 le cadran
+mesure 51,5 dp (72 % de la zone visible) et la vignette 59 dp, soit ≈ 6 dp de marge de
+chaque côté. Au-delà de ~0,7 l'icône remplit tout le masque et paraît « déborder ».
 
 La variante sombre passe par le qualificatif de ressource Android `night` :
 

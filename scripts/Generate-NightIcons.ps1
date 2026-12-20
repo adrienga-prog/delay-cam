@@ -14,12 +14,16 @@
     sinon — sans changer d'ApplicationId ni de versionCode.
 
     Les fichiers reproduisent exactement ce que fabrique Resizetizer pour la variante
-    claire (voir le <MauiIcon> de « Delay Cam.csproj » : ForegroundScale 0,72 et
+    claire (voir le <MauiIcon> de « Delay Cam.csproj » : ForegroundScale 0,55 et
     Color #455A64) :
       - appicon.png / appicon_round.png : 48 / 72 / 96 / 144 / 192 px, fond uni,
-        vignette à 72 % ;
+        vignette à 55 % ;
       - appicon_foreground.png : 108 / 162 / 216 / 324 / 432 px (108 dp),
-        fond transparent, vignette à 72 % centrée.
+        fond transparent, vignette à 55 % centrée.
+
+    ATTENTION : $ForegroundScale doit rester identique au ForegroundScale du
+    <MauiIcon> de « Delay Cam.csproj », sinon les icônes claire et sombre n'ont pas la
+    même taille à l'écran.
 
     Relancer le script après toute modification de ico\appicon_sombre.png,
     de ForegroundScale ou de la couleur de fond.
@@ -30,7 +34,7 @@
 [CmdletBinding()]
 param(
     [string]$Source = 'ico\appicon_sombre.png',
-    [double]$ForegroundScale = 0.72,
+    [double]$ForegroundScale = 0.55,
     [string]$Background = '#455A64',
     [string]$ResourcesDirectory = 'Platforms\Android\Resources'
 )
