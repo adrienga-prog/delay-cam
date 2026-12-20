@@ -137,10 +137,8 @@
 
         <!-- App Icon -->
         <MauiIcon
-            Include="Resources\AppIcon\appicon.svg"
-            ForegroundFile="Resources\AppIcon\icon.png"
-            ForegroundScale="0.65"
-            Color="#455A64" />
+            Include="ico\clair.png"
+            Link="appicon.png" />
 
         <!-- Splash Screen -->
         <MauiSplashScreen
@@ -150,6 +148,8 @@
 
         <!-- Images -->
         <MauiImage Include="Resources\Images\*" />
+        <MauiImage Include="ico\clair.png" Link="clair_interface.png" />
+        <MauiImage Include="ico\sombre.png" Link="sombre_interface.png" />
 
         <MauiImage
             Update="Resources\Images\dotnet_bot.png"

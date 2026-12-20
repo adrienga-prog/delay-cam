@@ -182,7 +182,7 @@ bundle signÃ© avec la **clÃ© de dÃ©bogage** (`CN=Android Debug`).
 
 | Ã‰lÃ©ment | Exigence | Suggestion |
 |---|---|---|
-| IcÃ´ne | PNG 512Ã—512, 32 bits | icÃ´ne actuelle (`Resources\AppIcon`) exportÃ©e en 512 px |
+| IcÃ´ne | PNG 512Ã—512, 32 bits | icÃ´ne actuelle (`ico\clair.png`) exportÃ©e en 512 px |
 | BanniÃ¨re | PNG 1024Ã—500 | visuel camÃ©ra + nom de l'application |
 | Captures tÃ©lÃ©phone | 2 Ã  8, min. 320 px | 3 Ã  5 captures de l'interface (aperÃ§u, dÃ©lai, ralenti) |
 | Description courte | â‰¤ 80 caractÃ¨res | Â« CamÃ©ra Ã  retard : filmez, puis revoyez et enregistrez en ralenti. Â» |

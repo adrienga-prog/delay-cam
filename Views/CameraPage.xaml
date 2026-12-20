@@ -13,19 +13,27 @@
         titre ni au bord de l'aperçu).
     -->
     <Shell.TitleView>
-        <VerticalStackLayout Spacing="5"
-                             VerticalOptions="Center"
-                             HorizontalOptions="Center">
-            <Label Text="GalliDelay Cam"
-                   TextColor="White"
-                   FontSize="19"
-                   FontAttributes="Bold"
-                   HorizontalTextAlignment="Center" />
-            <Label x:Name="VersionLabel"
-                   TextColor="#CCFFFFFF"
-                   FontSize="10.5"
-                   HorizontalTextAlignment="Center" />
-        </VerticalStackLayout>
+        <HorizontalStackLayout Spacing="8"
+                               VerticalOptions="Center"
+                               HorizontalOptions="Center">
+            <Image Source="{AppThemeBinding Light=clair_interface.png, Dark=sombre_interface.png}"
+                   WidthRequest="32"
+                   HeightRequest="32"
+                   Aspect="AspectFit"
+                   VerticalOptions="Center" />
+            <VerticalStackLayout Spacing="5"
+                                 VerticalOptions="Center">
+                <Label Text="GalliDelay Cam"
+                       TextColor="White"
+                       FontSize="19"
+                       FontAttributes="Bold"
+                       HorizontalTextAlignment="Center" />
+                <Label x:Name="VersionLabel"
+                       TextColor="#CCFFFFFF"
+                       FontSize="10.5"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+        </HorizontalStackLayout>
     </Shell.TitleView>
 
     <Grid RowDefinitions="*,Auto">

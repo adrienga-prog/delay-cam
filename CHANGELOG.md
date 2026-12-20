@@ -18,6 +18,30 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.10-beta.1] - 2026-12-20
+
+Nouvelle identité visuelle : icône d'application unifiée et logo dans la barre de
+titre, adapté au thème clair / sombre. `versionCode` **1010**.
+
+### Ajouté — identité visuelle
+- **Icône d'application** : `ico/clair.png` devient la source unique de l'icône
+  (`MauiIcon`), à la place de `Resources/AppIcon/appicon.svg` + `icon.png` de premier
+  plan. Plus aucune couleur de fond ni échelle de premier plan à maintenir : l'icône
+  publiée est le fichier tel quel.
+- **Logo dans la barre de titre** : à gauche du titre, le logo GalliDelay Cam (32×32),
+  en variante claire ou sombre selon le thème
+  (`{AppThemeBinding Light=clair_interface.png, Dark=sombre_interface.png}`). Le nom de
+  l'application et son numéro de version restent affichés à côté.
+
+### Modifié
+- `Views/CameraPage.xaml` : `Shell.TitleView` passe d'une pile verticale (titre +
+  version) à une pile horizontale logo + titre + version.
+- `Delay Cam.csproj` : les deux variantes sont déclarées en `MauiImage`
+  (`ico/clair.png` → `clair_interface.png`, `ico/sombre.png` → `sombre_interface.png`).
+- `docs/PUBLICATION_GOOGLE_PLAY.md` : la fiche Play cite la nouvelle source de l'icône.
+
+---
+
 ## [0.10.9-beta.1] - 2026-12-20
 
 Une cadence **prouvée** (vidéo réellement enregistrée) ne peut plus être déclarée « non
