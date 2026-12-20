@@ -135,10 +135,27 @@
 
     <ItemGroup>
 
-        <!-- App Icon -->
-        <MauiIcon
-            Include="ico\clair.png"
-            Link="appicon.png" />
+        <!--
+            App Icon
+            Sources : ico\clair.png / ico\sombre.png (1254×1254, 24 bits, fond noir
+            opaque). Les fichiers réellement embarqués sont les détourés
+            ico\appicon_clair.png / ico\appicon_sombre.png (fond noir rendu transparent,
+            sinon les coins de la vignette apparaissent en noir sur le masque rond).
+
+            ForegroundScale 0,72 : une icône adaptative Android mesure 108 dp mais le
+            lanceur ne montre que les 72 dp centraux (masque) ; au-delà, l'image est
+            rognée — d'où l'impression d'icône « trop grande qui déborde ». À 0,72 le
+            cadran (≈ 85 % de la vignette) tient dans la zone visible avec une marge
+            régulière.
+            Color = fond de l'icône (même ardoise que l'application).
+            L'ancien dossier Resources\AppIcon (appicon.svg + icon.png) est supprimé :
+            il restait pris en compte par les inclusions par défaut de MAUI et produisait
+            l'ancienne icône photo.
+        -->
+        <MauiIcon Include="ico\appicon_clair.png"
+                  Link="appicon.png"
+                  ForegroundScale="0.72"
+                  Color="#455A64" />
 
         <!-- Splash Screen -->
         <MauiSplashScreen

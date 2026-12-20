@@ -18,6 +18,36 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.12-beta.1] - 2026-12-20
+
+Icône d'application enfin correcte : cadrée dans la zone visible d'Android, détourée,
+et l'ancienne icône photo est éliminée pour de bon. `versionCode` **1012**.
+
+### Corrigé — icône trop grande, qui « déborde »
+- **Cause 1 — aucune mise à l'échelle** : une icône adaptative mesure 108 dp mais le
+  lanceur n'affiche que les **72 dp centraux**. L'image occupait 100 % du canevas : le
+  cadran était donc rogné sur les bords. `ForegroundScale="0.72"` (vérifié : le cadran
+  mesure **67,5 dp** dans la zone visible de 72 dp).
+- **Cause 2 — ancienne icône encore active** : `Resources/AppIcon/` (appicon.svg,
+  appiconfg.svg, icon.png) restait inclus par les inclusions par défaut de MAUI en plus
+  de `ico/clair.png`, d'où l'ancienne icône photo selon le rendu demandé. Le dossier est
+  **supprimé** ; `ico/` est désormais la seule source.
+- **Cause 3 — fond noir opaque** : `clair.png` / `sombre.png` sont des PNG 24 bits sans
+  transparence ; les coins de la vignette ressortaient en noir sur le masque rond du
+  lanceur. Détourage (fond noir rendu transparent) vers `ico/appicon_clair.png` et
+  `ico/appicon_sombre.png`, seuls fichiers embarqués par `MauiIcon`.
+- Fond de l'icône fixé à `#455A64` (ardoise de l'application) au lieu d'une valeur
+  héritée.
+
+### À noter — pas d'icône « mode sombre » sur Android
+- Android (contrairement à iOS 18) ne permet pas de fournir une icône de lancement
+  différente selon le thème clair/sombre : l'icône d'une application est unique. Le
+  fichier `ico/sombre.png` reste donc une source **non utilisée** à l'exécution
+  (détourée dans `ico/appicon_sombre.png`, prête pour un usage ultérieur : fiche Play,
+  future bascule manuelle).
+
+---
+
 ## [0.10.11-beta.1] - 2026-12-20
 
 Le logo ne sert **que d'icône d'application** : il est retiré de la barre de titre, qui
