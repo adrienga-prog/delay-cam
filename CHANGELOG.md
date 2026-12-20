@@ -18,6 +18,34 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.13-beta.1] - 2026-12-20
+
+Icône d'application **différente en mode sombre** : la variante `sombre.png` est enfin
+utilisée. `versionCode` **1013**.
+
+### Ajouté — icône de nuit (thème sombre)
+- `ico/sombre.png` (détourée : `ico/appicon_sombre.png`) est désormais **utilisée** :
+  Android résout une ressource qualifiée `night` quand le système est en thème sombre.
+  Le lanceur affiche donc l'icône **sombre** en mode sombre et l'icône **claire** en mode
+  clair, sans changer d'`ApplicationId` ni de `versionCode`.
+- Nouveau script `scripts/Generate-NightIcons.ps1` : génère
+  `Platforms/Android/Resources/mipmap-night-{mdpi…xxxhdpi}/appicon.png`,
+  `appicon_round.png` et `appicon_foreground.png` à partir de `ico/appicon_sombre.png`,
+  avec les mêmes tailles et le même cadrage que Resizetizer (vignette à 72 % sur fond
+  `#455A64`). À relancer après toute modification de l'icône sombre.
+- Ces trois fichiers couvrent les deux chemins d'Android : l'icône adaptative
+  (`mipmap-anydpi-v26/appicon.xml`, via `appicon_foreground`) et l'icône « legacy »
+  d'Android 7 (`appicon.png` / `appicon_round.png`).
+- Vérifié dans l'APK : `res/mipmap-night-*-v8/appicon*.png` présents, et l'icône de nuit
+  est bien la variante sombre (luminance moyenne 80 contre 116 pour la claire).
+
+### Corrigé — documentation
+- L'entrée 0.10.12 affirmait à tort qu'Android ne permet pas d'icône différente selon le
+  thème : c'est faux, le qualificatif de ressource `night` le permet (mécanisme déjà
+  employé par l'application tachymètre).
+
+---
+
 ## [0.10.12-beta.1] - 2026-12-20
 
 Icône d'application enfin correcte : cadrée dans la zone visible d'Android, détourée,
@@ -39,12 +67,9 @@ et l'ancienne icône photo est éliminée pour de bon. `versionCode` **1012**.
 - Fond de l'icône fixé à `#455A64` (ardoise de l'application) au lieu d'une valeur
   héritée.
 
-### À noter — pas d'icône « mode sombre » sur Android
-- Android (contrairement à iOS 18) ne permet pas de fournir une icône de lancement
-  différente selon le thème clair/sombre : l'icône d'une application est unique. Le
-  fichier `ico/sombre.png` reste donc une source **non utilisée** à l'exécution
-  (détourée dans `ico/appicon_sombre.png`, prête pour un usage ultérieur : fiche Play,
-  future bascule manuelle).
+### À noter — icône de nuit
+- Cette version n'embarque que l'icône **claire**. Android permet bien une variante
+  « nuit » (qualificatif de ressource `night`) : elle est ajoutée en **0.10.13**.
 
 ---
 

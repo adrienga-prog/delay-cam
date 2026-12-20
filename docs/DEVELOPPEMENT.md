@@ -39,6 +39,32 @@ renvoie ici.
 | `Directory.Build.props` | Version (source de vérité) + `obj` hors OneDrive |
 | `scripts/Build-AndroidBundle.ps1` | Bundle AAB signé (voir `docs/PUBLICATION_GOOGLE_PLAY.md`) |
 
+## Icône de l'application
+
+Les sources sont dans `ico\` : `clair.png` et `sombre.png` (1254×1254, fond noir opaque,
+sans transparence). Deux fichiers **détourés** (fond noir rendu transparent) sont les
+seuls embarqués :
+
+| Fichier | Rôle |
+|---|---|
+| `ico/appicon_clair.png` | icône du thème clair — `<MauiIcon>` de `Delay Cam.csproj` |
+| `ico/appicon_sombre.png` | icône du thème sombre — source de `scripts/Generate-NightIcons.ps1` |
+
+Le `.csproj` fixe `ForegroundScale="0.72"` et `Color="#455A64"` : une icône adaptative
+mesure 108 dp mais Android n'en affiche que les **72 dp centraux** ; une vignette à 100 %
+serait rognée (impression que « l'icône déborde »).
+
+La variante sombre passe par le qualificatif de ressource Android `night` :
+
+```powershell
+# à relancer après toute modification de ico\appicon_sombre.png
+powershell -ExecutionPolicy Bypass -File scripts\Generate-NightIcons.ps1
+```
+
+Le script écrit `Platforms\Android\Resources\mipmap-night-<densité>\` (`appicon.png`,
+`appicon_round.png`, `appicon_foreground.png`, aux mêmes tailles et cadrage que
+Resizetizer) : Android choisit ces fichiers quand le système est en thème sombre.
+
 ## Mémoire et performances
 
 L'ancienne implémentation stockait des frames 720p **non bornées** (délai + 5 s) et
