@@ -18,6 +18,30 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.15-beta.1] - 2026-12-20
+
+Taille de l'icône fixée **dans les fichiers** (vignette à 61 % du canevas = zone sûre
+Android) et rafraîchissement du lanceur. `versionCode` **1015**.
+
+### Modifié — une seule échelle, portée par les images
+- `scripts/Generate-Icons.ps1` remplace `Generate-NightIcons.ps1` : une seule commande
+  détoure `ico/clair.png` / `ico/sombre.png`, inscrit la vignette à **61 % du canevas**
+  (soit 66 dp sur les 108 dp d'une icône adaptative = « safe zone » officielle d'Android)
+  puis régénère les icônes de nuit.
+- `ico/appicon_clair.png` et `ico/appicon_sombre.png` contiennent désormais la taille
+  finale ; le `<MauiIcon>` ne porte plus de `ForegroundScale`. L'icône claire et l'icône
+  sombre ne peuvent donc plus diverger.
+- Un seul réglage pour la suite : `-ArtworkScale` (0,61 par défaut ; 0,72 = plein masque,
+  0,50 = plus de marge).
+
+### Corrigé — « l'icône ne change jamais »
+- Les lanceurs (MagicOS inclus) mettent les icônes en cache après `adb install -r` : les
+  ajustements précédents (0,72 puis 0,55) pouvaient ne pas être visibles à l'écran. Après
+  installation, forcer le rafraîchissement :
+  `adb shell am force-stop com.hihonor.android.launcher` (ou redémarrer l'appareil).
+
+---
+
 ## [0.10.14-beta.1] - 2026-12-20
 
 Icône ramenée à des proportions normales : 72 % de la zone visible au lieu de 94 %.

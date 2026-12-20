@@ -50,21 +50,26 @@ seuls embarqués :
 | `ico/appicon_clair.png` | icône du thème clair — `<MauiIcon>` de `Delay Cam.csproj` |
 | `ico/appicon_sombre.png` | icône du thème sombre — source de `scripts/Generate-NightIcons.ps1` |
 
-Le `.csproj` fixe `ForegroundScale="0.55"` et `Color="#455A64"` : une icône adaptative
-mesure 108 dp mais Android n'en affiche que les **72 dp centraux**. À 0,55 le cadran
-mesure 51,5 dp (72 % de la zone visible) et la vignette 59 dp, soit ≈ 6 dp de marge de
-chaque côté. Au-delà de ~0,7 l'icône remplit tout le masque et paraît « déborder ».
-
-La variante sombre passe par le qualificatif de ressource Android `night` :
+Une seule commande régénère tout (détourage + mise à l'échelle + icônes de nuit) :
 
 ```powershell
-# à relancer après toute modification de ico\appicon_sombre.png
-powershell -ExecutionPolicy Bypass -File scripts\Generate-NightIcons.ps1
+powershell -ExecutionPolicy Bypass -File scripts\Generate-Icons.ps1
 ```
 
-Le script écrit `Platforms\Android\Resources\mipmap-night-<densité>\` (`appicon.png`,
-`appicon_round.png`, `appicon_foreground.png`, aux mêmes tailles et cadrage que
-Resizetizer) : Android choisit ces fichiers quand le système est en thème sombre.
+Le script inscrit la vignette à **61 % du canevas** (= 66 dp sur les 108 dp d'une icône
+adaptative, la « safe zone » officielle d'Android) puis écrit
+`Platforms\Android\Resources\mipmap-night-<densité>\` (`appicon.png`, `appicon_round.png`,
+`appicon_foreground.png`). Android choisit ces fichiers quand le système est en thème
+sombre.
+
+La taille est donc portée par les **fichiers** : le `<MauiIcon>` de `Delay Cam.csproj` ne
+porte plus de `ForegroundScale`, et l'icône claire comme l'icône sombre utilisent la même
+échelle. Pour agrandir ou réduire, un seul réglage :
+
+```powershell
+# 0,72 remplit tout le masque (rendu « trop gros ») ; 0,50 laisse plus de marge
+powershell -ExecutionPolicy Bypass -File scripts\Generate-Icons.ps1 -ArtworkScale 0.66
+```
 
 ## Mémoire et performances
 
