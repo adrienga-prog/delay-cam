@@ -18,6 +18,33 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.9-beta.1] - 2026-12-20
+
+Une cadence **prouvée** (vidéo réellement enregistrée) ne peut plus être déclarée « non
+prise en charge ». `versionCode` **1009**.
+
+### Corrigé — « 240 fps non pris en charge » après une vidéo réussie en 240 fps (Pura)
+- **Cause** : la mémoire des capacités ne retenait que les *échecs*. Après un premier
+  essai réussi et un enregistrement, deux échecs ultérieurs (HAL momentanément occupé
+  après l'arrêt de l'encodeur) suffisaient à retirer la cadence du sélecteur — alors que
+  la vidéo prouvait le contraire.
+- **Correctifs** :
+  - **une cadence confirmée n'est plus jamais retirée** : la confirmation vient de
+    l'aperçu (images + non noir) **et désormais aussi d'un enregistrement réellement
+    écrit** (`Ralenti haute cadence écrit : …` → capacité confirmée). Un échec ultérieur
+    ne fait que replier la session en cours ;
+  - une **lecture de capacités ratée** (`StreamConfigurationMap` indisponible, exception)
+    ne dégrade plus le maximum annoncé : plus de faux « non pris en charge » ;
+  - l'interface distingue enfin les deux cas : « *240 fps désactivés temporairement
+    (échecs à répétition) — Diagnostic pour réessayer* » vs « *240 fps non pris en
+    charge : cette caméra plafonne à X fps* ».
+- **Confort** : l'arrêt d'un enregistrement haute cadence se fait **hors du thread UI**
+  (l'attente de fin de drain pouvait figer l'écran jusqu'à 6 s).
+- **Diagnostic** : la ligne `Mode capture HAUTE CADENCE` indique maintenant la caméra et
+  l'état de la capacité (`disponible` / `retirée`).
+
+---
+
 ## [0.10.8-beta.1] - 2026-12-20
 
 Détection haute cadence **auto-correctrice** : un incident isolé ne retire plus une

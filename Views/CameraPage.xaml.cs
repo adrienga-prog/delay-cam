@@ -468,8 +468,13 @@ namespace Delay_Cam.Views
 
             if (max > 0 && _selectedFps > max)
             {
+                // Distinction importante : une cadence retirée après échecs à répétition
+                // n'est PAS « non prise en charge » par le matériel.
                 ShowFpsNotice(
-                    $"{_selectedFps} fps non pris en charge : cette caméra plafonne à {max} fps");
+                    CameraView.IsFpsTemporarilyBlocked(_selectedFps)
+                        ? $"{_selectedFps} fps désactivés temporairement sur cette caméra " +
+                          "(échecs à répétition) — Diagnostic pour réessayer"
+                        : $"{_selectedFps} fps non pris en charge : cette caméra plafonne à {max} fps");
             }
         }
 

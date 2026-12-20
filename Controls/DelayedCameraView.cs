@@ -56,6 +56,12 @@ namespace Delay_Cam.Controls
 
         /// <summary>Oublie les capacités haute cadence mémorisées sur l'appareil.</summary>
         void ResetHighSpeedMemory();
+
+        /// <summary>
+        /// Cadence **temporairement** retirée sur la caméra active (échecs à répétition),
+        /// par opposition à « non prise en charge par le matériel ».
+        /// </summary>
+        bool IsFpsTemporarilyBlocked(int fps);
     }
 
     public class DelayedCameraView : View
@@ -135,6 +141,13 @@ namespace Delay_Cam.Controls
         /// « aperçu noir » venait d'une scène très sombre.
         /// </summary>
         public void ResetHighSpeedMemory() => NativeHandler?.ResetHighSpeedMemory();
+
+        /// <summary>
+        /// La cadence est-elle seulement **désactivée temporairement** sur cette caméra
+        /// (échecs à répétition) ? Permet d'expliquer la différence dans l'interface.
+        /// </summary>
+        public bool IsFpsTemporarilyBlocked(int fps) =>
+            NativeHandler?.IsFpsTemporarilyBlocked(fps) ?? false;
 
         /// <summary>Handler natif, quel que soit la plateforme (voir IDelayedCameraHandler).</summary>
         private IDelayedCameraHandler? NativeHandler => Handler as IDelayedCameraHandler;
@@ -352,6 +365,9 @@ namespace Delay_Cam.Controls
             _engine?.ResetHighSpeedMemory();
         }
 
+        public bool IsFpsTemporarilyBlocked(int fps) =>
+            _engine?.IsHighSpeedTemporarilyBlocked(fps) ?? false;
+
         public void StopPreview() => _engine?.Stop();
 
         public bool StartRecording() => _engine?.StartRecording() ?? false;
@@ -404,6 +420,8 @@ namespace Delay_Cam.Controls
         public bool IsEngineRunning => false;
 
         public void ResetHighSpeedMemory() { }
+
+        public bool IsFpsTemporarilyBlocked(int fps) => false;
 
         public int MaxSupportedFps => 0;
 
@@ -505,6 +523,8 @@ namespace Delay_Cam.Controls
 
         public void ResetHighSpeedMemory() { }
 
+        public bool IsFpsTemporarilyBlocked(int fps) => false;
+
         public int MaxSupportedFps => 0;
 
         public float MinZoom => 1f;
@@ -556,6 +576,8 @@ namespace Delay_Cam.Controls
         public bool IsEngineRunning => false;
 
         public void ResetHighSpeedMemory() { }
+
+        public bool IsFpsTemporarilyBlocked(int fps) => false;
 
         public int MaxSupportedFps => 0;
 

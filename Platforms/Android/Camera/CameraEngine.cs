@@ -367,6 +367,18 @@ namespace Delay_Cam.Platforms.Android.Camera
                 ? Math.Max(highSpeedMax, normalMax)
                 : normalMax;
 
+            // Lecture des capacités **ratée** (StreamConfigurationMap indisponible,
+            // exception) : on ne dégrade pas ce qui était déjà annoncé — sinon un incident
+            // de lecture ferait afficher « 240 fps non pris en charge » alors que la caméra
+            // le tient parfaitement.
+            if (!_highSpeedCapabilitiesRead && deliverable < MaxSupportedFps)
+            {
+                AppLog.Warn("Camera",
+                    "Capacités haute cadence non lues : maximum annoncé conservé " +
+                    $"({MaxSupportedFps} fps) au lieu de le réduire à {deliverable} fps");
+                return;
+            }
+
             if (deliverable <= 0)
             {
                 return;
@@ -423,8 +435,20 @@ namespace Delay_Cam.Platforms.Android.Camera
         private string CurrentHighSpeedCameraId => _highSpeedCameraId ?? _cameraId ?? string.Empty;
 
         /// <summary>
+        /// Les configurations haute cadence ont-elles été **lues** pour la caméra courante ?
+        /// Faux si la lecture a échoué (map indisponible, exception) : dans ce cas on ne
+        /// dégrade pas le maximum annoncé, pour ne pas afficher « non pris en charge » sur
+        /// une simple erreur de lecture.
+        /// </summary>
+        private bool _highSpeedCapabilitiesRead;
+
+        /// <summary>
         /// Cette cadence est-elle temporairement retirée pour la caméra courante ?
         /// (2 échecs consécutifs, pendant 24 h au maximum)
+        ///
+        /// **Une cadence déjà confirmée n'est jamais retirée** : une vidéo enregistrée en
+        /// 240 fps prouve que le matériel sait le faire, un échec ultérieur (HAL occupé,
+        /// bascule) ne doit pas la faire passer pour « non prise en charge ».
         /// </summary>
         private bool IsHighSpeedBlocked(int fps)
         {
@@ -433,6 +457,12 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             try
             {
+                string confirmedKey = HighSpeedPreferenceKey("confirmedAt", cameraId, fps);
+                if (global::Microsoft.Maui.Storage.Preferences.Get(confirmedKey, 0L) > 0)
+                {
+                    return false;
+                }
+
                 string key = HighSpeedPreferenceKey("blockedUntil", cameraId, fps);
                 long until = global::Microsoft.Maui.Storage.Preferences.Get(key, 0L);
 
@@ -505,18 +535,21 @@ namespace Delay_Cam.Platforms.Android.Camera
             {
                 string failuresKey = HighSpeedPreferenceKey("failures", cameraId, _requestedFps);
                 string blockedKey = HighSpeedPreferenceKey("blockedUntil", cameraId, _requestedFps);
+                string confirmedKey = HighSpeedPreferenceKey("confirmedAt", cameraId, _requestedFps);
 
-                bool hadFailures = global::Microsoft.Maui.Storage.Preferences.Get(failuresKey, 0) > 0;
-                bool wasBlocked = global::Microsoft.Maui.Storage.Preferences.ContainsKey(blockedKey);
+                bool firstConfirmation =
+                    global::Microsoft.Maui.Storage.Preferences.Get(confirmedKey, 0L) == 0;
 
-                if (!hadFailures && !wasBlocked) return;
-
+                global::Microsoft.Maui.Storage.Preferences.Set(confirmedKey, DateTime.UtcNow.Ticks);
                 global::Microsoft.Maui.Storage.Preferences.Remove(failuresKey);
                 global::Microsoft.Maui.Storage.Preferences.Remove(blockedKey);
 
-                LogHub.Camera.Info(
-                    $"Haute cadence {_requestedFps} fps confirmée sur la caméra {cameraId} : " +
-                    "compteur d'échecs remis à zéro");
+                if (firstConfirmation)
+                {
+                    LogHub.Camera.Info(
+                        $"Haute cadence {_requestedFps} fps confirmée sur la caméra {cameraId} : " +
+                        "elle ne sera plus jamais retirée du sélecteur sur cet appareil");
+                }
             }
             catch (Exception ex)
             {
@@ -571,6 +604,13 @@ namespace Delay_Cam.Platforms.Android.Camera
         }
 
         /// <summary>
+        /// La cadence est-elle **temporairement** retirée sur la caméra courante (échecs à
+        /// répétition) — par opposition à « non prise en charge par le matériel » ?
+        /// Sert à expliquer la différence dans l'interface.
+        /// </summary>
+        public bool IsHighSpeedTemporarilyBlocked(int fps) => IsHighSpeedBlocked(fps);
+
+        /// <summary>
         /// Après un repli en mode normal, la cadence **affichée** revient à celle réellement
         /// captée (30 fps) sans toucher à `MaxSupportedFps` : la cadence haute reste
         /// sélectionnable pour réessayer, et n'est grisée que si elle est bloquée.
@@ -613,7 +653,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                 {
                     foreach (int fps in HighSpeedCandidateFps)
                     {
-                        foreach (string suffix in (string[])["failures", "blockedUntil"])
+                        foreach (string suffix in (string[])["failures", "blockedUntil", "confirmedAt"])
                         {
                             string key = HighSpeedPreferenceKey(suffix, id, fps);
                             if (!global::Microsoft.Maui.Storage.Preferences.ContainsKey(key)) continue;
@@ -1665,7 +1705,9 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             AppLog.Info("Camera",
                 $"Mode capture HAUTE CADENCE : {_captureWidth}x{_captureHeight}, " +
-                $"plage [{best.FpsMin}-{best.FpsMax}] pour une demande de {_requestedFps} fps");
+                $"plage [{best.FpsMin}-{best.FpsMax}] pour une demande de {_requestedFps} fps " +
+                $"(caméra {_cameraId ?? "?"}, capacité " +
+                $"{(IsHighSpeedBlocked(_requestedFps) ? "retirée" : "disponible")})");
         }
 
         /// <summary>
@@ -1913,6 +1955,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             global::Android.Hardware.Camera2.Params.StreamConfigurationMap? map)
         {
             _highSpeedConfigs.Clear();
+            _highSpeedCapabilitiesRead = false;
 
             if (map == null)
             {
@@ -1931,6 +1974,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                 var sizes = map.GetHighSpeedVideoSizes();
                 if (sizes == null || sizes.Length == 0)
                 {
+                    // Réponse claire du HAL : aucune taille haute cadence.
+                    _highSpeedCapabilitiesRead = true;
                     AppLog.Warn("Camera", "Aucune taille haute cadence : 120/240 fps impossible sur cette caméra");
                     return;
                 }
@@ -1943,6 +1988,7 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 if (hardwareLevel is 2 or 4)
                 {
+                    _highSpeedCapabilitiesRead = true;
                     AppLog.Warn("Camera",
                         $"Niveau matériel {(hardwareLevel == 2 ? "LEGACY" : "EXTERNAL")} : " +
                         "haute cadence non proposée (sessions contraintes non fiables sur ce niveau)");
@@ -1970,6 +2016,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                 {
                     AppLog.Warn("Camera", "Tailles haute cadence annoncées mais aucune plage de FPS lisible");
                 }
+
+                _highSpeedCapabilitiesRead = true;
             }
             catch (Exception ex)
             {
@@ -3100,7 +3148,22 @@ namespace Delay_Cam.Platforms.Android.Camera
             {
                 _isHighSpeedRecording = false;
 
-                string? slowPath = _probeEncoder?.StopRecording();
+                var highSpeedEncoder = _probeEncoder;
+
+                // StopRecording() attend la fin du drain (jusqu'à 6 s) : hors du thread UI,
+                // sinon l'écran se fige après chaque arrêt d'enregistrement.
+                string? slowPath = highSpeedEncoder == null
+                    ? null
+                    : await Task.Run(() => highSpeedEncoder.StopRecording());
+
+                // Une vidéo réellement écrite en haute cadence est la **preuve** que le mode
+                // fonctionne : la cadence est marquée confirmée (elle ne sera plus jamais
+                // retirée du sélecteur sur cette caméra).
+                if (slowPath != null)
+                {
+                    ReportHighSpeedConfirmed();
+                }
+
                 AppLog.Info("Encoder",
                     slowPath != null ? $"Ralenti haute cadence écrit : {slowPath}" : "Aucun ralenti produit");
                 return slowPath;

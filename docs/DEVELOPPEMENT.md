@@ -148,6 +148,9 @@ caméra logique (Pura et la plupart des flagships) — le HONOR n'en expose pas.
   - un échec isolé ne retire rien (la cadence reste sélectionnable pour réessayer) ;
   - **2 échecs consécutifs sans succès** retirent la cadence du sélecteur pendant **24 h**
     (elle revient ensuite automatiquement) ;
+  - **une cadence confirmée n'est jamais retirée** : la confirmation vient de l'aperçu
+    (images + non noir) ou d'un **enregistrement réellement écrit** — une vidéo en 240 fps
+    prouve que le matériel sait le faire ;
   - tout succès remet le compteur à zéro ;
   - seules l'**absence totale d'images** et un **refus de session** comptent : un aperçu
     noir peut venir d'une scène très sombre et ne condamne pas la cadence ;
