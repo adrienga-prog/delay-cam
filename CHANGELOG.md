@@ -18,6 +18,36 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.8-beta.1] - 2026-12-20
+
+Détection haute cadence **auto-correctrice** : un incident isolé ne retire plus une
+cadence, et un échec n'est plus imputé à la mauvaise caméra. `versionCode` **1008**.
+
+### Corrigé — comportement erratique de la détection haute cadence (0.10.7)
+- **La dorsale « perdait » le 240 fps** : le moindre incident (bascule de caméra, HAL
+  occupé, scène sombre) inscrivait un verdict définitif et bridait le sélecteur.
+  Désormais :
+  - un échec **isolé** ne retire pas la cadence du sélecteur — elle reste sélectionnable
+    pour réessayer ; il faut **2 échecs consécutifs sans succès** pour la retirer ;
+  - tout **succès** (images reçues + aperçu non noir) remet le compteur à zéro ;
+  - le retrait est **temporaire (24 h)** : ensuite la cadence est réessayée
+    automatiquement ;
+  - un **aperçu noir** ne compte plus comme défaut de capacité (une scène très sombre
+    donnait un faux positif) : seules l'absence totale d'images et un refus de session
+    comptent ;
+  - *Diagnostic → Réinitialiser les cadences testées* lève immédiatement tout blocage.
+- **La frontale « réessayait » le 240 fps** : les verdicts étaient enregistrés sous
+  `_cameraId`, qui change dès qu'une bascule est demandée — un échec tardif de la
+  frontale était donc imputé à la dorsale (et inversement). L'essai mémorise maintenant
+  la caméra qui l'a **réellement exécuté** (`_highSpeedCameraId`).
+- **Cadence affichée cohérente** : après un repli, l'UI affiche la cadence réellement
+  captée (30 fps) tout en gardant les cadences hautes sélectionnables (non grisées tant
+  qu'elles ne sont pas bloquées).
+- **Nettoyage** : les clés de verdict de la 0.10.7 sont ignorées et effacées par la
+  réinitialisation (aucun blocage hérité).
+
+---
+
 ## [0.10.7-beta.1] - 2026-12-20
 
 Détection haute cadence **vérifiée** : une cadence que le HAL déclare mais ne tient pas

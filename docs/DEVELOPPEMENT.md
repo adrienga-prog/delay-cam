@@ -144,9 +144,17 @@ caméra logique (Pura et la plupart des flagships) — le HONOR n'en expose pas.
 - **La haute cadence annoncée n'est pas une garantie.** Certains HAL (frontale du Pura
   en 240 fps) déclarent une plage que la session contrainte ne sert pas : images noires
   ou absentes. L'application **vérifie donc à l'exécution** (images reçues + aperçu non
-  noir), mémorise le verdict par caméra et retire du sélecteur une cadence qui casse
-  l'aperçu. Menu Diagnostic → *Réinitialiser les cadences testées* pour repartir de zéro
-  (firmware mis à jour, ou faux positif en scène très sombre).
+  noir) et mémorise le résultat **par caméra** :
+  - un échec isolé ne retire rien (la cadence reste sélectionnable pour réessayer) ;
+  - **2 échecs consécutifs sans succès** retirent la cadence du sélecteur pendant **24 h**
+    (elle revient ensuite automatiquement) ;
+  - tout succès remet le compteur à zéro ;
+  - seules l'**absence totale d'images** et un **refus de session** comptent : un aperçu
+    noir peut venir d'une scène très sombre et ne condamne pas la cadence ;
+  - le verdict est attribué à la caméra qui a **réellement exécuté** l'essai (pas à celle
+    vers laquelle on vient de basculer) ;
+  - menu Diagnostic → *Réinitialiser les cadences testées* pour lever un blocage
+    immédiatement (firmware mis à jour, essai après changement de luminosité…).
 
 - Le ralenti (120/240 fps) dépend du matériel : une session Camera2 « normale »
   plafonne autour de 30-60 fps. Le FPS de capture demandé est donc borné par le

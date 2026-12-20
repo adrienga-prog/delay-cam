@@ -627,7 +627,9 @@ namespace Delay_Cam.Platforms.Android.Camera
                     $"(2 mesures sur 5 zones, max {max}/255) : le HAL remplit la SurfaceTexture " +
                     "avec du noir → cadence mémorisée comme inutilisable sur cette caméra");
 
-                Engine?.ReportHighSpeedUnusable("aperçu noir malgré des images reçues");
+                Engine?.ReportHighSpeedUnusable(
+                    "aperçu noir malgré des images reçues",
+                    persistVerdict: false);
             }
             catch (Exception ex)
             {
