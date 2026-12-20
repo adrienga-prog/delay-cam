@@ -199,7 +199,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             _viewHeight = height;
             GLES20.GlViewport(0, 0, width, height);
 
-            AppLog.Info("GL", $"Surface dimensionnée : {width}x{height}");
+            AppLog.Debug("GL", $"Surface dimensionnée : {width}x{height}");
             Engine?.Stats.GlSurfaceChanged();
             Engine?.Stats.SetViewSize(width, height);
 
@@ -253,11 +253,12 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             // Trace de diagnostic (2 s) : distingue « le rendu ne tourne pas », « pas en
             // mode haute cadence » et « la SurfaceTexture ne reçoit rien ».
+            // Niveau Debug : sans intérêt en production, et deux lignes par seconde.
             long traceNow = global::Android.OS.SystemClock.ElapsedRealtime();
             if (traceNow - _lastTraceMs >= 2000)
             {
                 _lastTraceMs = traceNow;
-                AppLog.Info("GL",
+                AppLog.Debug("GL",
                     $"trace rendu : hauteCadence={engine.IsHighSpeedMode}, " +
                     $"textureExterne={(_externalTexture != null ? "oui" : "non")}, " +
                     $"programme={_externalProgram}, " +
@@ -327,6 +328,11 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 stats.GlUploaded();
                 stats.SetFrameDelta(EcartMs(now, timestamp, delay));
+
+                // Témoin pour le chien de garde du moteur : la capture peut continuer à
+                // livrer des frames alors que l'image affichée ne bouge plus (thread GL
+                // bloqué, surface perdue). Ce compteur permet de le détecter.
+                engine.NotePreviewDraw();
             }
 
             Draw();

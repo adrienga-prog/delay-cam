@@ -68,6 +68,32 @@ namespace Delay_Cam.Platforms.Android.Camera
         private volatile bool _reopenScheduled;
         private volatile bool _appInBackground;
 
+        /// <summary>
+        /// Horodatage de la dernière frame **réellement affichée** (thread OpenGL).
+        ///
+        /// Distingue deux pannes que l'utilisateur décrit de la même façon (« la caméra
+        /// se fige ») : un flux muet (aucune frame n'arrive, déjà couvert par
+        /// <see cref="_lastFrameAtNs"/>) et un **gel du rendu** (les frames arrivent mais
+        /// l'image affichée ne change plus : thread GL bloqué, surface perdue).
+        /// </summary>
+        private long _lastDrawAtNs;
+
+        /// <summary>Une réinitialisation du rendu a déjà été tentée pour le gel en cours.</summary>
+        private bool _renderFreezeRecoveryDone;
+
+        /// <summary>Dernier état système journalisé (veille, verrouillage, thermique).</summary>
+        private CameraSystemState.Snapshot? _lastSystemState;
+
+        /// <summary>Un repli hors haute cadence pour cause thermique est déjà programmé.</summary>
+        private volatile bool _thermalFallbackScheduled;
+
+        /// <summary>
+        /// Caméra suspendue parce que l'écran est **verrouillé** (et non par le cycle de vie) :
+        /// Android interdit l'accès caméra derrière le verrouillage. Il faut alors rouvrir
+        /// explicitement au déverrouillage, car aucun `OnResume` n'est émis à ce moment-là.
+        /// </summary>
+        private bool _suspendedForKeyguard;
+
         // --- Mode de capture (normal ou haute cadence) ---
         private bool _highSpeed;
         private bool _highSpeedUnsupported;
@@ -664,6 +690,19 @@ namespace Delay_Cam.Platforms.Android.Camera
             Raise(message);
         }
 
+        /// <summary>
+        /// Témoin de progression de l'aperçu : appelé par le thread OpenGL à chaque frame
+        /// **nouvellement affichée** (et non à chaque passe de rendu).
+        ///
+        /// Le chien de garde s'en sert pour détecter une image figée alors que la capture
+        /// continue de livrer des frames — cas qu'aucun compteur de capture ne révèle.
+        /// Coût : un unique échange atomique, aucun verrou, aucune allocation.
+        /// </summary>
+        internal void NotePreviewDraw() =>
+            Interlocked.Exchange(
+                ref _lastDrawAtNs,
+                global::Android.OS.SystemClock.ElapsedRealtimeNanos());
+
         public void Start()
         {
             _shouldBeRunning = true;
@@ -679,6 +718,10 @@ namespace Delay_Cam.Platforms.Android.Camera
         {
             _appInBackground = true;
 
+            // Une mise en arrière-plan réelle prend le pas sur la suspension liée au
+            // verrouillage : c'est le cycle de vie qui rouvrira la caméra au retour.
+            _suspendedForKeyguard = false;
+
             if (!_shouldBeRunning)
             {
                 AppLog.Debug("Lifecycle", "Mise en arrière-plan : aucune caméra à libérer");
@@ -693,6 +736,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         public void ResumeFromBackground()
         {
             _appInBackground = false;
+            _suspendedForKeyguard = false;
 
             if (!_shouldBeRunning)
             {
@@ -714,6 +758,27 @@ namespace Delay_Cam.Platforms.Android.Camera
         private void StartCore()
         {
             if (_running) return;
+
+            // Écran verrouillé / éteint : Android REFUSE toute ouverture de caméra tant
+            // que l'activité n'est pas réellement visible (CAMERA_DISABLED, « cannot open
+            // camera from background »). Autant ne pas essayer : on diffère l'ouverture
+            // et le battement la déclenchera au déverrouillage (aucune pile d'exception
+            // dans le journal, aucune réouverture en boucle).
+            var startupState = CameraSystemState.Capture();
+
+            if (startupState.KeyguardLocked || !startupState.ScreenOn)
+            {
+                _suspendedForKeyguard = true;
+                _appInBackground = true;
+
+                LogHub.Camera.Info(
+                    $"Ouverture différée ({CameraSystemState.Describe(startupState)}) : " +
+                    "Android interdit la caméra tant que l'écran est verrouillé ou éteint — " +
+                    "ouverture au déverrouillage");
+
+                StartHeartbeat();
+                return;
+            }
 
             // État précédent : un retour de session contrainte exige de recréer la surface
             // d'aperçu (certains HAL affichent du noir sinon).
@@ -765,6 +830,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                     // le flux part directement dans l'encodeur.
                     _probeEncoder = new HighSpeedSurfaceEncoder(
                         _captureWidth, _captureHeight, _requestedFps, SensorOrientation);
+                    _probeReported = 0;
                     _probeEncoder.StatusChanged += (_, message) => Raise(message);
 
                     if (!_probeEncoder.Start())
@@ -814,7 +880,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                     _surface = _imageReader.Surface;
                 }
 
-                AppLog.Info("Camera",
+                // Détail de la cible de session : Debug (une ligne par ouverture).
+                AppLog.Debug("Camera",
                     _highSpeed
                         ? $"Surface haute cadence : SurfaceTexture {_captureWidth}x{_captureHeight} " +
                           $"(les sessions contraintes n'acceptent pas les ImageReader YUV)"
@@ -823,7 +890,7 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 // Preuve que la cadence ne change PAS le périphérique : le même id est
                 // réutilisé, seule la session (normale / contrainte) change.
-                LogHub.Camera.Info(
+                LogHub.Camera.Debug(
                     $"Périphérique inchangé : id={_cameraId ?? "?"}, " +
                     $"orientation capteur {SensorOrientation}°, correction d'aperçu {PreviewRotationOffset}° " +
                     $"(la cadence de capture ne pilote pas le choix de la caméra)");
@@ -839,6 +906,11 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _running = true;
                 _startedAtNs = global::Android.OS.SystemClock.ElapsedRealtimeNanos();
                 Interlocked.Exchange(ref _lastFrameAtNs, 0);
+
+                // Nouveau pipeline : le rendu n'a encore rien affiché de cette session
+                // (0 = inconnu, pas « figé » sinon on alerterait au démarrage).
+                Interlocked.Exchange(ref _lastDrawAtNs, 0);
+                _renderFreezeRecoveryDone = false;
                 _cameraManager.OpenCamera(cameraId, new DeviceCallback(this), _cameraHandler);
 
                 Raise($"Caméra {(IsFrontFacing ? "frontale" : "arrière")} en cours d'ouverture ({_requestedFps} fps)");
@@ -881,14 +953,21 @@ namespace Delay_Cam.Platforms.Android.Camera
                 AppLog.Debug("Heartbeat", Stats.SnapshotAndDescribe());
             }
 
+            // Veille / verrouillage / thermique : ce sont les causes **extérieures** d'un
+            // aperçu qui se fige (Android révoque la caméra d'une activité en arrière-plan,
+            // et un capteur étranglé thermiquement cesse de livrer des images).
+            var systemState = CameraSystemState.Capture();
+            TrackSystemState(systemState);
+
             // Pulsation écrite en production (une ligne toutes les ~10 s dans camera.log) :
             // c'est la piste principale quand la caméra « plante de temps en temps »,
             // car elle montre l'état réel du capteur juste avant l'incident.
-            if (++_pulseTicks % 5 == 0)
+            if (_running && ++_pulseTicks % 5 == 0)
             {
                 LogHub.Camera.Info(
                     $"Pulsation : {_measuredFps:0.0} i/s, buffer {_ring.Count}/{DelayCamSettings.RingCapacity}, " +
-                    $"frames {_framesReceived}, mode {(_highSpeed ? "haute cadence" : "normal")} · {_probe.Describe()}");
+                    $"frames {_framesReceived}, mode {(_highSpeed ? "haute cadence" : "normal")} · " +
+                    $"{CameraSystemState.Describe(systemState)} · {_probe.Describe()}");
             }
 
             if (_highSpeed)
@@ -897,19 +976,19 @@ namespace Delay_Cam.Platforms.Android.Camera
                 long delta = total - _probeReported;
                 _probeReported = total;
 
-                AppLog.Info("HS",
+                // Trace par battement : réservée au Debug (bavarde en production).
+                AppLog.Debug("HS",
                     $"Encodeur haute cadence : +{delta} images depuis le dernier battement " +
                     $"(total {total})");
 
-                if (total > 0)
+                if (delta > 0)
                 {
                     Interlocked.Exchange(
                         ref _lastFrameAtNs,
                         global::Android.OS.SystemClock.ElapsedRealtimeNanos());
 
-                    // Aucun ImageReader en session contrainte : c'est le flux de l'encodeur
-                    // qui prouve que l'aperçu est vivant. Sans cela l'UI restait bloquée sur
-                    // « Caméra arrière en cours d'ouverture » alors que l'image était là.
+                    // Aucun ImageReader en session contrainte : seule une nouvelle image
+                    // drainée prouve que le flux est encore actif.
                     if (!_previewStarted)
                     {
                         _previewStarted = true;
@@ -923,11 +1002,53 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             if (!_running || !_shouldBeRunning || _stopping) return;
 
+            long nowNs = global::Android.OS.SystemClock.ElapsedRealtimeNanos();
             long last = Interlocked.Read(ref _lastFrameAtNs);
             long reference = last != 0 ? last : _startedAtNs;
             if (reference == 0) return;
 
-            long silentMs = (global::Android.OS.SystemClock.ElapsedRealtimeNanos() - reference) / 1_000_000;
+            // --- Gel du RENDU : les frames arrivent, l'image affichée ne change plus. ---
+            // Sans ce contrôle, un thread OpenGL bloqué ou une surface perdue passait
+            // inaperçu (la capture est saine) et l'utilisateur voyait « la caméra se figer ».
+            if (!_highSpeed && !_appInBackground)
+            {
+                long drawAt = Interlocked.Read(ref _lastDrawAtNs);
+                long drawAgeMs = (nowNs - drawAt) / 1_000_000;
+
+                if (drawAt == 0 || drawAgeMs < 1500)
+                {
+                    // Rendu qui progresse — ou pipeline qui n'a pas encore rien affiché.
+                    _renderFreezeRecoveryDone = false;
+                }
+                else if (drawAgeMs >= 3000 && last != 0 && (nowNs - last) / 1_000_000 < 2000)
+                {
+                    LogHub.Preview.Error(
+                        $"Aucune nouvelle image affichée depuis {drawAgeMs} ms alors que la capture " +
+                        $"continue de livrer des frames (dernière frame captée il y a " +
+                        $"{(nowNs - last) / 1_000_000} ms) : gel du rendu, pas de la capture");
+
+                    if (!_renderFreezeRecoveryDone)
+                    {
+                        // Première tentative : réinitialiser l'état d'affichage (frame
+                        // courante, compteurs, géométrie) sans toucher au matériel.
+                        _renderFreezeRecoveryDone = true;
+                        Interlocked.Exchange(ref _lastDrawAtNs, nowNs);
+                        Raise("Aperçu figé : réinitialisation du rendu");
+                        MainThread.BeginInvokeOnMainThread(
+                            () => CameraChanged?.Invoke(this, EventArgs.Empty));
+                    }
+                    else
+                    {
+                        // Le rendu ne repart pas après réinitialisation : on recrée tout le
+                        // pipeline (surface d'aperçu comprise).
+                        Interlocked.Exchange(ref _lastDrawAtNs, nowNs);
+                        RecoverFromLoss("rendu figé");
+                        return;
+                    }
+                }
+            }
+
+            long silentMs = (nowNs - reference) / 1_000_000;
             if (silentMs < 3000) return;
 
             AppLog.Error("Camera",
@@ -954,12 +1075,120 @@ namespace Delay_Cam.Platforms.Android.Camera
         }
 
         /// <summary>
+        /// Journalise les changements d'état du système et réagit aux deux causes
+        /// extérieures d'un aperçu figé : la **veille** (écran éteint, verrouillage) et
+        /// l'**étranglement thermique** du capteur.
+        ///
+        /// Un journal qui se termine par « écran ÉTEINT » ou « thermique sévère » explique
+        /// l'incident sans instrumentation supplémentaire.
+        /// </summary>
+        private void TrackSystemState(CameraSystemState.Snapshot state)
+        {
+            // Comparaison avec l'état précédent AVANT de le remplacer : l'alerte « écran
+            // éteint » ne doit être écrite qu'une fois, pas à chaque battement.
+            bool screenWentOff = _lastSystemState is { ScreenOn: true } && !state.ScreenOn;
+
+            bool changed = _lastSystemState is not { } previous
+                || previous.ScreenOn != state.ScreenOn
+                || previous.KeyguardLocked != state.KeyguardLocked
+                || previous.BatterySaver != state.BatterySaver
+                || previous.ThermalStatus != state.ThermalStatus;
+
+            _lastSystemState = state;
+
+            if (changed)
+            {
+                LogHub.Camera.Info($"État système : {CameraSystemState.Describe(state)}");
+            }
+
+            if (screenWentOff && _running && !_appInBackground)
+            {
+                // L'écran s'éteint alors que la capture doit continuer : Android suspend
+                // l'activité, donc libère la caméra. FLAG_KEEP_SCREEN_ON n'a pas tenu.
+                LogHub.Camera.Warn(
+                    "Écran éteint alors que la capture est censée tourner : maintien de " +
+                    "l'écran actif inopérant → la caméra va être suspendue par le système");
+            }
+
+            // --- Verrouillage de l'écran -----------------------------------------
+            // Android REFUSE l'accès caméra tant que l'écran est verrouillé (erreur
+            // CameraDisabled). Sans ce test, le moteur rouvrait la caméra en boucle
+            // derrière le verrouillage et l'aperçu restait figé au déverrouillage.
+            // Aucun OnResume n'est émis quand l'utilisateur déverrouille : c'est ici que
+            // la réouverture est décidée.
+            if (state.KeyguardLocked)
+            {
+                if (_shouldBeRunning && !_appInBackground && !_suspendedForKeyguard)
+                {
+                    // Réservé tout de suite : le battement suivant ne doit pas reprogrammer
+                    // la même suspension avant que le thread principal ne l'exécute.
+                    _suspendedForKeyguard = true;
+
+                    LogHub.Camera.Warn(
+                        "Écran verrouillé : caméra suspendue (Android interdit l'accès caméra " +
+                        "derrière le verrouillage) — réouverture au déverrouillage");
+
+                    MainThread.BeginInvokeOnMainThread(() =>
+                    {
+                        SuspendForBackground();
+
+                        // Rétabli APRÈS l'appel (SuspendForBackground remet le drapeau à faux)
+                        // puis le battement est relancé : StopCore l'a arrêté, or c'est lui
+                        // qui surveille le déverrouillage.
+                        _suspendedForKeyguard = true;
+                        StartHeartbeat();
+                    });
+                }
+            }
+            else if (_suspendedForKeyguard && _appInBackground)
+            {
+                _suspendedForKeyguard = false;
+                LogHub.Camera.Info("Écran déverrouillé : réouverture de la caméra");
+
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    if (_shouldBeRunning) ResumeFromBackground();
+                });
+            }
+
+            // Session contrainte (60/120/240 fps) = gros émetteur de chaleur : dès le
+            // niveau « modéré », le HAL de certains modèles cesse de livrer des images.
+            // On revient en session normale **avant** le gel, mais jamais pendant un
+            // enregistrement (on ne tronque pas un fichier en cours).
+            if (_highSpeed
+                && state.ThermalStatus >= CameraSystemState.ThermalModerate
+                && !_isHighSpeedRecording
+                && !_thermalFallbackScheduled)
+            {
+                _thermalFallbackScheduled = true;
+
+                string reason = $"thermique {CameraSystemState.ThermalLabel(state.ThermalStatus)}";
+
+                LogHub.Camera.Warn(
+                    $"Capteur étranglé ({reason}) : abandon de la session contrainte " +
+                    $"({_requestedFps} fps) → retour en session normale");
+
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    FallbackFromHighSpeed(reason);
+                    _thermalFallbackScheduled = false;
+                });
+            }
+        }
+
+        /// <summary>
         /// Perte inattendue du matériel (déconnexion système, flux muet, erreur) :
         /// on arrête proprement puis on retente l'ouverture, sans perdre l'intention
         /// de l'utilisateur (contrairement à Stop()).
         /// </summary>
         private void RecoverFromLoss(string reason)
         {
+            // L'état système est journalisé **avec** la cause : écran éteint ou thermique
+            // sévère explique immédiatement un aperçu qui se fige, sans instrumentation.
+            LogHub.Camera.Warn(
+                $"Récupération demandée ({reason}) — état système : " +
+                CameraSystemState.Describe(CameraSystemState.Capture()));
+
             if (!_shouldBeRunning)
             {
                 AppLog.Info("Camera", $"Perte caméra ({reason}) : pas de réouverture (aperçu non demandé)");
@@ -994,24 +1223,43 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
 
             int attempt = ++_reopenAttempts;
-            if (attempt > 5)
-            {
-                AppLog.Error("Camera", $"Réouverture abandonnée après {attempt - 1} tentatives ({reason})");
-                Raise("Caméra indisponible — relancez l'application");
-                return;
-            }
 
+            // La caméra ne doit JAMAIS rester figée sur la dernière image. Les cinq
+            // premières tentatives sont rapprochées (incident bref : autre application,
+            // HAL momentanément occupé) ; au-delà, on continue à réessayer toutes les
+            // 10 s. Auparavant l'abandon laissait l'aperçu gelé pour de bon, jusqu'au
+            // prochain passage en arrière-plan.
             int delayMs = attempt switch
             {
                 1 => 400,
                 2 => 1200,
                 3 => 2500,
-                _ => 4000
+                4 or 5 => 4000,
+                _ => 10_000
             };
+
+            if (attempt == 6)
+            {
+                LogHub.Camera.Warn(
+                    "Caméra toujours indisponible après 5 tentatives : poursuite des " +
+                    "réouvertures toutes les 10 s (l'aperçu ne reste pas figé)");
+                Raise("Caméra indisponible — nouvelles tentatives automatiques");
+            }
+
+            // Trois échecs consécutifs en session contrainte : elle chauffe et certains
+            // HAL cessent de la servir. On repasse en session normale, plus sûre, au lieu
+            // de réessayer indéfiniment la même configuration.
+            if (_highSpeed && attempt >= 3)
+            {
+                _highSpeedUnsupported = true;
+                LogHub.Camera.Warn(
+                    $"Haute cadence abandonnée après {attempt} échecs de réouverture : " +
+                    $"retour en session normale (≤ 60 fps), cause d'origine : {reason}");
+            }
 
             _reopenScheduled = true;
             AppLog.Info("Camera",
-                $"Réouverture dans {delayMs} ms (tentative {attempt}/5, cause : {reason})");
+                $"Réouverture dans {delayMs} ms (tentative {attempt}, cause : {reason})");
 
             _ = Task.Delay(delayMs).ContinueWith(_ => MainThread.BeginInvokeOnMainThread(() =>
             {
@@ -1019,7 +1267,7 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 if (!_shouldBeRunning || _running) return;
 
-                AppLog.Info("Camera", $"Tentative de réouverture {attempt}/5");
+                AppLog.Info("Camera", $"Tentative de réouverture {attempt}");
                 StartCore();
             }));
         }
@@ -1651,7 +1899,7 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 candidates.Add((id, candidate, isFront, supportsFps));
 
-                AppLog.Info("Camera",
+                AppLog.Debug("Camera",
                     $"Caméra {id} : {(isFront ? "frontale" : "arrière")}" +
                     (_requestedFps > 30
                         ? supportsFps
@@ -2303,9 +2551,6 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 _framesReceived++;
                 Stats.Captured();
-                Interlocked.Exchange(
-                    ref _lastFrameAtNs,
-                    global::Android.OS.SystemClock.ElapsedRealtimeNanos());
                 TrackCaptureRate(timestampNs);
 
                 // 1) Buffer de délai (aperçu 640×360, cadencé à PreviewStoreFps)
@@ -2324,6 +2569,9 @@ namespace Delay_Cam.Platforms.Android.Camera
                             _planeScratch))
                     {
                         _ring.Publish(_previewScratch, timestampNs);
+                        Interlocked.Exchange(
+                            ref _lastFrameAtNs,
+                            global::Android.OS.SystemClock.ElapsedRealtimeNanos());
                         _lastStoredNs = timestampNs;
                         Stats.Stored();
                         Stats.SetRingCount(_ring.Count);
@@ -2332,6 +2580,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                         {
                             _previewStarted = true;
                             _reopenAttempts = 0;
+                            _renderFreezeRecoveryDone = false;
                             AppLog.Info("Camera",
                                 $"Première frame exploitable : {frameInfo} " +
                                 $"→ buffer {DelayCamSettings.PreviewWidth}x{DelayCamSettings.PreviewHeight}");

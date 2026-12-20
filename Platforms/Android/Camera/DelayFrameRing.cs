@@ -91,7 +91,10 @@
             {
                 if (_count == 0) return false;
 
-                int slot = FindClosestSlot(targetTimestampNs);
+                // FindClosestLogicalIndex() renvoie un index LOGIQUE : il doit être
+                // converti en case physique, sinon on lit une autre frame dès que le
+                // buffer a bouclé (index logique ≠ index de case).
+                int slot = LogicalToSlot(FindClosestLogicalIndex(targetTimestampNs));
                 frameTimestampNs = _timestamps[slot];
                 Buffer.BlockCopy(_slots[slot], 0, destination, 0, FrameBytes);
                 return true;
@@ -107,7 +110,12 @@
             lock (_sync)
             {
                 if (_count == 0) return 0;
-                return _timestamps[FindClosestSlot(targetTimestampNs)];
+
+                // Conversion indispensable index logique → case physique : sans elle, la
+                // valeur lue reste celle d'une case figée dès que le buffer est plein
+                // (`_writeIndex` ≠ 0), et le rendu ne voit plus aucune nouvelle frame :
+                // c'était l'« aperçu figé » au bout d'une quinzaine de secondes.
+                return _timestamps[LogicalToSlot(FindClosestLogicalIndex(targetTimestampNs))];
             }
         }
 
@@ -142,7 +150,15 @@
             }
         }
 
-        private int FindClosestSlot(long targetTimestampNs)
+        /// <summary>
+        /// Index **logique** (0 = la plus ancienne frame, `_count - 1` = la plus récente)
+        /// de la frame la plus proche de la cible.
+        ///
+        /// Attention : ce n'est PAS une case du tableau — l'appelant doit passer par
+        /// <see cref="LogicalToSlot"/> (les deux notions ne coïncident que tant que le
+        /// buffer n'a pas bouclé).
+        /// </summary>
+        private int FindClosestLogicalIndex(long targetTimestampNs)
         {
             // Les horodatages sont croissants dans l'ordre logique : recherche binaire
             // du dernier <= cible, puis comparaison avec son successeur.

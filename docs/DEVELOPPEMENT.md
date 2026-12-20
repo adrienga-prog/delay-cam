@@ -186,6 +186,23 @@ automatiquement par catégorie historique (`AppLog.Info("Camera", …)` →
 | `Services/Logging/LogHub.cs` | canaux `LogHub.Camera`, `.Preview`, `.Recording`, `.Storage`, `.Ui`, `.App` |
 | `Platforms/Android/Camera/CameraDiagnostics.cs` | traduction des objets du HAL en lignes lisibles |
 
+### Niveaux et contenu en production
+
+**Aucun journal ne quitte l'appareil** : tout est écrit localement dans le dossier de
+session (ci-dessus) et dans `logcat` (tag `DelayCam`). Rien n'est envoyé sur le réseau ;
+le partage est **manuel** (appui sur la ligne de statut → *Partager le journal caméra*
+ou *complet*).
+
+| Niveau | Contenu | Debug | Release |
+|---|---|---|---|
+| `Trace` / `Debug` | diagnostic fin : dump **clé par clé** de la requête (~90 lignes), trace de rendu toutes les 2 s, débit d'encodage par seconde, statistiques du battement | écrit | **filtré** (non écrit, et non formaté quand c'est coûteux) |
+| `Info` | jalons utiles : environnement, ouverture caméra, mode/taille retenus, session configurée, première frame exploitable, pulsation toutes les 10 s, actions utilisateur (zoom, bascule), cycle de vie, enregistrement et fichier écrit, changements d'état système | écrit | écrit |
+| `Warn` / `Error` / `Critical` | anomalies : flux muet, réouverture, erreurs du HAL, exceptions | écrit | écrit |
+
+Le niveau appliqué est écrit en tête de chaque session
+(`Niveau minimum : Info (build Release : seul l'utile est écrit…)`). Pour une enquête
+fine, installer une build **Debug** : le même scénario produit alors le détail complet.
+
 ### Récupérer les journaux
 
 | Méthode | Comment |
@@ -223,22 +240,40 @@ Catégories : `Env`, `App`/`AppLog`, `Lifecycle`, `Pipeline`, `Camera`, `Capture
      capteur 4 : focales [8.1] mm …   ← téléobjectif
    ```
 3. **Réglages de la requête** juste après le démarrage de la capture : dump de
-   **toutes les clés** envoyées au HAL (`Réglages de la requête d'aperçu : 28
+   **toutes les clés** envoyées au HAL (`Réglages de la requête d'aperçu : 86
    paramètres effectifs`). C'est la référence « APN de base » : mode AE/AF/AWB,
    plage `aeTargetFpsRange`, exposition, stabilisation, rotation, zoom.
+   Le détail clé par clé (~90 lignes) n'est écrit qu'en **build Debug** ; en Release
+   la ligne de synthèse reste, avec la mention explicite.
 4. **Pulsation toutes les ~10 s**, au niveau Info donc présente en production :
 
    ```
    Pulsation : 29.9 i/s, buffer 455/455, frames 1820, mode normal ·
-   AE convergé · AF verrouillé net · AWB convergé · objectif stationnaire ·
-   ISO 320 · expo 16.6 ms · capteur actif 3
+   écran allumé, verrouillage inactif, économie d'énergie inactive,
+   thermique nominal (0) · AE convergé · AF verrouillé net · AWB convergé ·
+   objectif stationnaire · ISO 320 · expo 16.6 ms · capteur actif 3
    ```
 
    C'est la piste principale pour un incident intermittent : la dernière ligne
-   avant le plantage décrit l'état exact du capteur.
-5. **Changement d'objectif** : `Objectif physique actif : 4 (facteur demandé
+   avant le plantage décrit l'état exact du capteur **et du système**.
+5. **État système** (à chaque changement, catégorie `Camera`) :
+
+   ```
+   État système : écran allumé, verrouillage inactif, économie d'énergie
+   inactive, thermique modéré (2)
+   Écran éteint alors que la capture est censée tourner : maintien de l'écran
+   actif inopérant → la caméra va être suspendue par le système
+   Capteur étranglé (thermique modéré) : abandon de la session contrainte
+   (240 fps) → retour en session normale
+   ```
+
+   La veille, le verrouillage, l'économie d'énergie et le niveau thermique
+   (`PowerManager.getCurrentThermalStatus`, API 29+) sont mesurés au battement.
+   C'est ce qui distingue « l'application a un bug » de « le système a coupé la
+   caméra ».
+6. **Changement d'objectif** : `Objectif physique actif : 4 (facteur demandé
    5.0×) — le HAL a changé d'objectif`, à chaque bascule décidée par le système.
-6. **Erreurs** — jamais silencieuses :
+7. **Erreurs** — jamais silencieuses :
    - `Requête de capture rejetée (#n) : raison …, séquence …, image …` ;
    - `Image perdue côté HAL (#n, image …) : aucun buffer disponible` ;
    - `Séquence de capture n avortée par le HAL` ;
@@ -246,6 +281,10 @@ Catégories : `Env`, `App`/`AppLog`, `Lifecycle`, `Pipeline`, `Camera`, `Capture
    - `Aucune frame depuis N ms … → récupération` (chien de garde) ;
    - `Configuration de la session refusée` / `Exception pendant le traitement
      d'une frame` (avec pile complète).
+
+   Le chien de garde se réarme uniquement après publication d'une frame exploitable
+   dans le buffer (ou après progression de l'encodeur en haute cadence). Une image
+   reçue mais impossible à convertir ne masque donc plus un aperçu figé.
 
 ### Écran noir : ordre de lecture
 
@@ -258,7 +297,9 @@ Catégories : `Env`, `App`/`AppLog`, `Lifecycle`, `Pipeline`, `Camera`, `Capture
 4. La pulsation montre `ISO 0` ou `AE inactif` en continu → le HAL ne contrôle
    rien (mode manuel forcé, capteur occupé) : comparer avec `Réglages de la requête`.
 5. `Image perdue côté HAL` qui se répète → thread caméra saturé (copie d'image
-   trop lente, encodage lourd).
+   trop lente, encodage lourd). `capture>0` avec buffer qui n'avance plus → vérifier
+   les erreurs de copie ; le watchdog relance maintenant le pipeline si aucune frame
+   exploitable n'est publiée.
 6. `copieKO>0` (journal `application.log`) → la ligne `Capture` donne les
    `rowStride`/`pixelStride` réels.
 7. `preview.log` : `Attribut de shader introuvable` / `Erreur OpenGL` → shader ou
@@ -281,9 +322,48 @@ attendue dans le journal :
 | Ligne | Signification |
 |---|---|
 | `Perte caméra (…) : pas de réouverture (aperçu non demandé)` | l'app avait été arrêtée volontairement (bouton) |
-| `Réouverture dans … ms (tentative n/5, cause : …)` | reprise en cours après incident |
-| `Réouverture abandonnée après 5 tentatives` | caméra occupée par une autre app / matériel indisponible |
+| `Réouverture dans … ms (tentative n, cause : …)` | reprise en cours après incident |
+| `Caméra toujours indisponible après 5 tentatives` | caméra occupée / matériel indisponible : les tentatives **continuent** toutes les 10 s (aucun abandon, l'aperçu ne reste pas figé) |
+| `Haute cadence abandonnée après n échecs de réouverture` | retour définitif en session normale (≤ 60 fps) |
 | `Aucune frame depuis … ms … → récupération` | flux muet détecté par le watchdog |
+| `Récupération demandée (…) — état système : …` | cause de la perte **avec** veille/thermique au même instant |
+| `Ouverture différée (écran verrouillé/éteint) : … ouverture au déverrouillage` | Android interdit la caméra derrière le verrouillage : ouverture reportée, aucun cycle d'échecs |
+| `Aucune nouvelle image affichée depuis … ms … : gel du rendu` | la capture avance mais l'affichage est figé (thread GL, surface) |
+
+### Aperçu figé au bout d'un moment (veille, thermique, rendu)
+
+> **Cause historique, corrigée en 0.10.3** : `DelayFrameRing` renvoyait un **index
+> logique** là où le rendu attendait une **case physique** du tableau. Tant que le
+> buffer se remplissait, les deux coïncidaient ; une fois plein (≈15 s), la case lue
+> ne changeait plus et le rendu recevait toujours le même horodatage → image figée
+> jusqu'au redémarrage du pipeline. Vérifié hors application (test du buffer :
+> l'ancien code renvoie un horodatage figé, le nouveau suit chaque publication).
+> Le garde-fou décrit ci-dessous reste en filet de sécurité.
+
+Vérification immédiate sur le téléphone : appui sur la ligne de statut → *État
+système (veille, thermique)*.
+
+Trois causes possibles, distinguées par `camera.log` / `preview.log` :
+
+1. **Veille de l'écran.** `MainActivity` pose `FLAG_KEEP_SCREEN_ON` et le réapplique
+   à chaque `OnResume` (certaines surcouches constructeur l'écrasent) ;
+   `CameraPage` maintient en plus l'écran allumé via `DeviceDisplay.KeepScreenOn`
+   pendant l'aperçu. Si malgré cela l'écran s'éteint, le journal le dit :
+   `Écran éteint alors que la capture est censée tourner`. Android met alors
+   l'activité en arrière-plan et **révoque l'accès à la caméra** : c'est le
+   cycle `OnStop` → libération → `OnResume` → réouverture décrit ci-dessus.
+   Écran **verrouillé** : Android refuse aussi la caméra (`CameraDisabled`) ; le
+   moteur suspend la capture (`Écran verrouillé : caméra suspendue…`) et la rouvre
+   au déverrouillage (`Écran déverrouillé : réouverture de la caméra`).
+2. **Étranglement thermique.** Une session contrainte (60/120/240 fps) fait
+   chauffer le capteur ; au niveau `modéré` (2) le moteur abandonne la session
+   contrainte et repasse en session normale, sans interrompre un enregistrement.
+   Chercher `État système : … thermique modéré` et `Capteur étranglé`.
+3. **Gel du rendu.** Les frames arrivent (`Pulsation` avec `frames` qui monte,
+   buffer qui tourne) mais l'image ne change plus : `preview.log` contient
+   `gel du rendu, pas de la capture`. Le moteur réinitialise d'abord l'état
+   d'affichage (`Aperçu figé : réinitialisation du rendu`), puis recrée le
+   pipeline si le rendu ne repart pas.
 
 ## Déboguer avec VS Code (F5)
 

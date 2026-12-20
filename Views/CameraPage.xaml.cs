@@ -48,6 +48,10 @@ namespace Delay_Cam.Views
             LogService.Info("CameraPage", "Page caméra initialisée");
             LogService.Info("App", $"GalliDelay Cam {AppInfo.Current.VersionString} (versionCode {AppInfo.Current.BuildString})");
 
+            // Version affichée en petit sous le titre (une seule source de vérité :
+            // Directory.Build.props → ApplicationDisplayVersion).
+            VersionLabel.Text = $"v{AppInfo.Current.VersionString}";
+
             FpsPicker.SelectedIndex = 0; // 30 fps par défaut
 
             // StatusChanged est déjà relié depuis le XAML ; PreviewReady ne l'est pas.
@@ -252,6 +256,10 @@ namespace Delay_Cam.Views
             }
 
             // Démarrage du pipeline : la caméra s'ouvre en aperçu direct (délai 0).
+            // L'écran doit rester allumé : la veille ferait passer l'activité en
+            // arrière-plan, Android révoquerait la caméra et l'aperçu se figerait.
+            SetKeepScreenOn(true);
+
             CameraView.DelaySeconds = 0;
             CameraView.Start();
 
@@ -295,6 +303,37 @@ namespace Delay_Cam.Views
             MainThread.BeginInvokeOnMainThread(() => SavingOverlay.IsVisible = false);
 
             CameraView.Stop();
+            SetKeepScreenOn(false);
+        }
+
+        /// <summary>
+        /// Maintient l'écran allumé pendant l'aperçu, et le relâche à la sortie de la page.
+        ///
+        /// Deux verrous volontairement cumulés :
+        ///  - `MainActivity` pose `FLAG_KEEP_SCREEN_ON` à la création de l'activité et à
+        ///    chaque reprise au premier plan (surcouches constructeur) ;
+        ///  - cette API MAUI l'applique à la fenêtre courante et le **relâche** quand la
+        ///    page disparaît, ce qui rend l'état explicite et traçable.
+        ///
+        /// Sans cela, la mise en veille de l'écran fait passer l'activité en arrière-plan :
+        /// Android révoque la caméra, et au retour l'aperçu peut rester figé sur la
+        /// dernière image (surface/SurfaceTexture périmée).
+        ///
+        /// Android uniquement : la cible Windows est une maquette d'interface sans caméra.
+        /// </summary>
+        private static void SetKeepScreenOn(bool enabled)
+        {
+#if ANDROID
+            try
+            {
+                DeviceDisplay.Current.KeepScreenOn = enabled;
+                AppLog.Info("UI", $"Maintien de l'écran allumé {(enabled ? "activé" : "relâché")}");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("UI", $"Maintien de l'écran non appliqué : {ex.Message}");
+            }
+#endif
         }
 
         private static async Task<bool> RequestCameraPermission()
@@ -465,11 +504,22 @@ namespace Delay_Cam.Views
             const string rotate180 = "Rotation aperçu : 180°";
             const string rotate270 = "Rotation aperçu : 270°";
             const string infoAction = "Infos version";
+#if ANDROID
+            const string systemAction = "État système (veille, thermique)";
+#endif
+
+            // L'état système n'a de sens que sur Android (cible réelle du pipeline caméra).
+            var actions = new List<string>
+            {
+                rotate0, rotate90, rotate180, rotate270,
+#if ANDROID
+                systemAction,
+#endif
+                showAction, copyAction, shareCameraAction, shareAction, infoAction
+            };
 
             string choice = await DisplayActionSheetAsync(
-                "Diagnostic", "Annuler", null,
-                rotate0, rotate90, rotate180, rotate270, showAction, copyAction,
-                shareCameraAction, shareAction, infoAction);
+                "Diagnostic", "Annuler", null, actions.ToArray());
 
             try
             {
@@ -496,6 +546,23 @@ namespace Delay_Cam.Views
                         CameraView.SetPreviewRotation(270);
                         UpdateStatus("Rotation aperçu : 270°", autoClear: true);
                         break;
+
+#if ANDROID
+                    // Réponse immédiate à « est-ce la veille ou la chaleur ? » : l'état
+                    // réel du système, au moment où l'utilisateur constate le gel.
+                    case systemAction:
+                    {
+                        var state = Delay_Cam.Platforms.Android.Camera.CameraSystemState.Capture();
+
+                        await DisplayAlertAsync(
+                            "État système",
+                            Delay_Cam.Platforms.Android.Camera.CameraSystemState.Describe(state) + "\n\n" +
+                            "Écran ÉTEINT ou thermique sévère = coupure venue du système, " +
+                            "pas de l'application. Détail dans camera.log.",
+                            "OK");
+                        break;
+                    }
+#endif
 
                     case showAction:
                         string recent = AppLog.GetRecentText(30);

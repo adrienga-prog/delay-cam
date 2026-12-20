@@ -122,6 +122,11 @@ namespace Delay_Cam.Services
 
                 Info("AppLog", $"Session de journalisation : {_sessionDirectory}");
                 Info("AppLog",
+                    $"Niveau minimum : {MinimumLevel} " +
+                    (IsDebugEnabled
+                        ? "(build Debug : traces détaillées activées)"
+                        : "(build Release : seul l'utile est écrit, les traces Debug sont filtrées)"));
+                Info("AppLog",
                     "Fichiers : " + string.Join(", ", new[]
                     {
                         LogDomains.FileName(LogDomain.App),

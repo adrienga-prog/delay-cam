@@ -360,7 +360,9 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                                 if (_diagWindowFrames >= Math.Max(30, _captureFps))
                                 {
-                                    AppLog.Info("HS",
+                                    // Débit encodé : mesure de diagnostic, donc Debug
+                                    // (sinon une ligne par seconde pendant l'enregistrement).
+                                    AppLog.Debug("HS",
                                         $"débit : {_diagWindowFrames} images encodées, " +
                                         $"interruptions : {_diagGaps} " +
                                         $"(plus long écart {_diagMaxGapUs / 1000} ms) " +

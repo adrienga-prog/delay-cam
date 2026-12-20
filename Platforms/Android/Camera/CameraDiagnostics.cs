@@ -234,7 +234,8 @@ namespace Delay_Cam.Platforms.Android.Camera
                     lines.Add($"{key.Name} = {value}");
                 }
 
-                Log.Info($"{phase} : {lines.Count} paramètres effectifs");
+                Log.Info($"{phase} : {lines.Count} paramètres effectifs" +
+                         (Log.IsDebugEnabled ? string.Empty : " (détail par clé visible en build Debug)"));
 
                 if (lines.Count == 0)
                 {
@@ -242,9 +243,11 @@ namespace Delay_Cam.Platforms.Android.Camera
                              "la collection renvoyée par CaptureRequest.Keys n'a pas le type attendu");
                 }
 
+                // Le détail clé par clé (~90 lignes) n'est écrit qu'en Debug : c'est la
+                // référence pour un diagnostic fin, pas du bruit de production.
                 foreach (var line in lines)
                 {
-                    Log.Info("    " + line);
+                    Log.Debug("    " + line);
                 }
             }
             catch (Exception ex)

@@ -6,6 +6,28 @@
              BackgroundColor="#455A64"
              Title="GalliDelay Cam">
 
+    <!--
+        En-tête de la barre : titre + version, dans la barre elle-même (et non dans la
+        fenêtre caméra). L'espacement est réglé ici, la hauteur de la barre l'est dans
+        CenteredTitleToolbarTracker (assez haute pour que la version ne colle ni au
+        titre ni au bord de l'aperçu).
+    -->
+    <Shell.TitleView>
+        <VerticalStackLayout Spacing="5"
+                             VerticalOptions="Center"
+                             HorizontalOptions="Center">
+            <Label Text="GalliDelay Cam"
+                   TextColor="White"
+                   FontSize="19"
+                   FontAttributes="Bold"
+                   HorizontalTextAlignment="Center" />
+            <Label x:Name="VersionLabel"
+                   TextColor="#CCFFFFFF"
+                   FontSize="10.5"
+                   HorizontalTextAlignment="Center" />
+        </VerticalStackLayout>
+    </Shell.TitleView>
+
     <Grid RowDefinitions="*,Auto">
         <!-- Surface native Android pour l'affichage vidéo avec délai -->
         <controls:DelayedCameraView x:Name="CameraView"

@@ -3,6 +3,8 @@ using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using AndroidX.Core.View;
+using Delay_Cam.Platforms.Android.Camera;
+using Delay_Cam.Services.Logging;
 
 namespace Delay_Cam.Platforms.Android
 {
@@ -71,6 +73,23 @@ namespace Delay_Cam.Platforms.Android
                     & ~(int)SystemUiFlags.LightStatusBar
                     & ~(int)SystemUiFlags.LightNavigationBar);
             }
+        }
+
+        /// <summary>
+        /// Retour au premier plan (dont la sortie de veille). On **réassure** le maintien
+        /// de l'écran allumé : certaines surcouches constructeur (MagicOS, One UI)
+        /// réappliquent leurs propres attributs de fenêtre, et l'écran finissait par se
+        /// mettre en veille en pleine capture. L'activité passait alors en arrière-plan,
+        /// Android révoquait la caméra et l'aperçu restait figé sur la dernière image.
+        /// </summary>
+        protected override void OnResume()
+        {
+            base.OnResume();
+
+            Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
+
+            LogHub.Ui.Info(
+                $"Reprise au premier plan — {CameraSystemState.Describe(CameraSystemState.Capture())}");
         }
     }
 }

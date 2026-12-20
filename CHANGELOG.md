@@ -18,6 +18,139 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.6-beta.1] - 2026-12-20
+
+Version livrée : elle regroupe les correctifs des builds de test **0.10.2 à 0.10.5**
+(jamais publiés, conservés ci-dessous comme trace du diagnostic) — aperçu figé,
+veille/verrouillage, thermique, journaux allégés, version dans la barre. Aucun
+changement de comportement supplémentaire. `versionCode` **1006**.
+
+Récapitulatif :
+
+| Correctif | Détail |
+|---|---|
+| **Aperçu figé** (0.10.3) | `DelayFrameRing` : index logique utilisé comme case physique → horodatage figé dès que le buffer était plein (≈15 s). Corrigé + testé hors application. |
+| **Veille / verrouillage** (0.10.2, 0.10.5) | écran maintenu allumé (et réaffirmé au retour), caméra suspendue derrière le verrouillage et rouverte au déverrouillage, ouverture différée au lieu d'échouer (`CAMERA_DISABLED`). |
+| **Thermique / réouverture** (0.10.2) | niveau thermique suivi, repli hors session contrainte dès « modéré », réouverture sans abandon (toutes les 10 s), repli après 3 échecs. |
+| **Gel du rendu** (0.10.2) | témoin de frame affichée : réinitialisation ciblée puis redémarrage du pipeline ; journal explicite. |
+| **Journaux** (0.10.4) | politique Debug/Info explicite ; en Release seuls les jalons utiles et les erreurs sont écrits, rien ne quitte l'appareil. |
+| **Interface** (0.10.5) | numéro de version dans la barre de titre, 12 dp sous le titre, hors de la fenêtre caméra. |
+
+---
+
+## [0.10.5-beta.1] - 2026-12-19
+
+Version rapprochée du titre (dans la barre) et ouverture caméra différée derrière
+l'écran de verrouillage. `versionCode` **1005**.
+
+### Modifié — version dans la barre de titre, rapprochée du titre
+- Titre et version sont désormais empilés dans un `Shell.TitleView` : **12 dp d'écart**
+  (moitié des 24 dp mesurés auparavant) et la version ne longe plus le bord de
+  l'aperçu. La hauteur de la barre est portée à **74 dp**
+  (`CenteredTitleToolbarTracker`) : le bloc est centré, ce qui laisse ~11 dp au-dessus
+  de la fenêtre caméra (contre 2,6 dp avant).
+- Aucun élément de la fenêtre caméra n'est modifié (plus de bandeau superposé).
+
+### Corrigé — ouverture caméra derrière l'écran de verrouillage
+- Android refuse la caméra tant que l'activité n'est pas réellement visible
+  (`CAMERA_DISABLED`, « cannot open camera from background »). Au lieu d'essayer,
+  d'échouer et d'écrire une pile d'exception, le moteur **diffère** l'ouverture
+  (`Ouverture différée (…) : … ouverture au déverrouillage`) et la déclenche au
+  déverrouillage : plus aucun cycle de réouverture derrière l'écran de verrouillage.
+
+---
+
+## [0.10.4-beta.1] - 2026-12-19
+
+Journaux allégés en production. `versionCode` **1004**.
+
+### Modifié — journaux : seul l'utile est écrit en Release
+- Politique explicite : `Trace`/`Debug` = diagnostic fin (jamais écrit en Release, et
+  non formaté quand c'est coûteux), `Info` = jalons utiles, `Warn`/`Error` = anomalies.
+  Le niveau appliqué est désormais écrit en tête de session.
+- Passés en `Debug` (invisibles en production) : dump **clé par clé** de la requête de
+  capture (~90 lignes par ouverture), trace de rendu toutes les 2 s, débit d'encodage
+  par seconde, « +N images » de l'encodeur haute cadence, cible de session
+  (`ImageReader` / `SurfaceTexture`), inventaire des caméras à chaque ouverture,
+  « Périphérique inchangé », « Surface dimensionnée ».
+- Restent en `Info` : environnement, ouverture caméra (id, face, mode, taille),
+  session configurée, première frame exploitable, pulsation toutes les 10 s (état
+  capteur **et** état système), actions utilisateur, cycle de vie, enregistrement et
+  fichier écrit, changements d'état système, erreurs et récupérations.
+- Rappel : aucun journal ne quitte l'appareil (écriture locale, 15 sessions
+  conservées, partage manuel depuis le menu Diagnostic).
+
+---
+
+## [0.10.3-beta.1] - 2026-12-19
+
+Correctif de fond de l'aperçu figé + numéro de version affiché. `versionCode` **1003**.
+
+### Corrigé (critique) — aperçu figé dès que le buffer de délai était plein
+- **Cause** : `DelayFrameRing.FindClosestSlot` renvoie un **index logique** (0 = la
+  plus ancienne frame), mais `GetFrameTimestampAt` et `TryCopyFrameAt` l'utilisaient
+  comme **case physique** du tableau. Tant que le buffer se remplit, les deux
+  coïncident ; une fois plein (≈15 s), la case lue ne change plus : le rendu recevait
+  toujours le même horodatage et n'envoyait plus de texture au GPU → **image figée**
+  jusqu'au redémarrage du pipeline (d'où le cycle « gel → réinitialisation » toutes
+  les ~40 s observé sur le HONOR). En mode différé, la frame affichée était aussi la
+  mauvaise (mauvais horodatage **et** mauvaises données).
+- **Correctif** : conversion `LogicalToSlot(…)` aux deux endroits, et renommage en
+  `FindClosestLogicalIndex` (le nom dit désormais ce que la méthode renvoie).
+- **Vérifié hors application** : test autonome du buffer (remplissage + 40 rotations) ;
+  l'ancien code renvoie un horodatage figé et une frame incohérente, le nouveau suit
+  chaque publication.
+- Le garde-fou « Aperçu figé » de la 0.10.2 reste en filet de sécurité : il ne doit
+  plus se déclencher en marche normale.
+
+### Ajouté — numéro de version sous le titre
+- La version s'affiche en petit sous le titre de la barre (`v0.10.3-beta.1`), lue
+  depuis `AppInfo` (source unique : `Directory.Build.props`), sans risque de
+  désynchronisation avec le CHANGELOG.
+
+---
+
+## [0.10.2-beta.1] - 2026-12-19
+
+Diagnostic et robustesse : détection du gel d'aperçu, veille, thermique.
+`versionCode` **1002**.
+
+### Autres correctifs de stabilité — veille, thermique, réouverture
+- **Maintien de l'écran allumé réaffirmé** : `MainActivity.OnResume` repose
+  `FLAG_KEEP_SCREEN_ON` (certaines surcouches constructeur — MagicOS, One UI —
+  réappliquent leurs propres attributs de fenêtre), et `CameraPage` maintient l'écran
+  allumé pendant l'aperçu via `DeviceDisplay.KeepScreenOn`, relâché à la sortie de la
+  page. La mise en veille faisait passer l'activité en arrière-plan : Android révoque
+  alors la caméra, et l'aperçu pouvait rester figé sur la dernière image au retour.
+- **Réouverture sans abandon** : après les 5 tentatives rapprochées, le moteur continue
+  à rouvrir la caméra toutes les 10 s. Auparavant il abandonnait (« Caméra indisponible
+  — relancez l'application »), ce qui laissait l'image figée pour de bon.
+- **Repli hors haute cadence après 3 échecs** : la session contrainte
+  (60/120/240 fps) est abandonnée au profit du mode normal, plus robuste, au lieu de
+  réessayer indéfiniment la même configuration.
+- **Étranglement thermique surveillé** : niveau `PowerManager.getCurrentThermalStatus`
+  (API 29+) mesuré à chaque battement ; dès le niveau `modéré`, la session contrainte
+  est abandonnée sans interrompre un enregistrement. Une session 240 fps qui chauffe
+  cessait de livrer des images : c'est la cause typique du gel « au bout d'un moment ».
+- **Veille et thermique journalisés** : écran, verrouillage, économie d'énergie et
+  niveau thermique apparaissent à chaque changement, dans la pulsation (`camera.log`)
+  et dans chaque `Récupération demandée (…)`. Une alerte explicite est écrite si
+  l'écran s'éteint alors que la capture est censée tourner.
+- **Diagnostic sur le téléphone** : appui sur la ligne de statut → *État système
+  (veille, thermique)* affiche l'état réel (écran, verrouillage, économie d'énergie,
+  niveau thermique) au moment du constat.
+- **Verrouillage de l'écran pris en charge** : Android refuse l'accès caméra derrière
+  le verrouillage (`CameraDisabled`). Le moteur suspend désormais la caméra dès que
+  l'écran est verrouillé et la rouvre au déverrouillage — aucun `OnResume` n'est émis
+  à ce moment-là — au lieu de réessayer en boucle.
+- **Gel du rendu détecté** : le rendu signale chaque frame **réellement affichée**. Si
+  la capture continue de livrer des frames mais que l'image ne change plus pendant
+  3 s, le moteur réinitialise l'état d'affichage (`Aperçu figé : réinitialisation du
+  rendu`), puis recrée le pipeline en cas de récidive. Journal :
+  `Aucune nouvelle image affichée depuis … : gel du rendu, pas de la capture`.
+
+---
+
 ## [0.10.1-beta.1] - 2026-12-19
 
 Correctifs de la haute cadence (choix de cadence, zoom, aperçu), journalisation
