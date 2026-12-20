@@ -18,6 +18,38 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.7-beta.1] - 2026-12-20
+
+Détection haute cadence **vérifiée** : une cadence que le HAL déclare mais ne tient pas
+n'est plus proposée. `versionCode` **1007**.
+
+### Corrigé — 240 fps proposé alors que l'aperçu est cassé (Pura, caméra frontale)
+- **Symptôme** : en frontale sur le Pura, le sélecteur propose jusqu'à **240 fps** ;
+  choisir cette cadence donne une image dégradée (même limitation que celle documentée
+  pour le HONOR).
+- **Cause** : `getHighSpeedVideoFpsRanges()` **déclare** 240 fps, mais la session
+  contrainte ne produit qu'un aperçu noir (ou aucune image). La détection ne s'appuyait
+  que sur cette déclaration, et après l'échec la cadence restait annoncée.
+- **Correctif — capacités vérifiées à l'exécution, puis mémorisées par caméra** :
+  - une session contrainte n'est déclarée utilisable qu'après **images reçues + aperçu
+    non noir** (`Aperçu haute cadence confirmé`, verdict `ok`) ;
+  - **session contrainte refusée**, aperçu noir (2 mesures sur 5 zones) ou aucune image
+    → la combinaison (caméra, cadence) est **mémorisée comme inutilisable** (`ko`) : le
+    sélecteur ne la propose plus, le moteur repart en session normale et l'UI est
+    resynchronisée ;
+  - un repli **thermique** ne condamne pas la cadence (ce n'est pas un défaut de
+    capacité) ;
+  - `Cadence maximale tenable` distingue désormais la haute cadence **vérifiée** et
+    indique combien de cadences ont été refusées sur l'appareil.
+- **Filtre matériel** : plus aucune haute cadence proposée sur les caméras de niveau
+  `LEGACY` / `EXTERNAL` (les sessions contraintes n'y sont pas fiables).
+- **Mesure d'aperçu noir fiabilisée** : deux échantillons espacés de 2 s — une scène très
+  sombre ne condamne plus la cadence sur une seule mesure.
+- **Diagnostic** : nouvelle entrée *Réinitialiser les cadences testées* (ligne de statut
+  → Diagnostic) pour oublier les verdicts (mise à jour du firmware, faux positif).
+
+---
+
 ## [0.10.6-beta.1] - 2026-12-20
 
 Version livrée : elle regroupe les correctifs des builds de test **0.10.2 à 0.10.5**

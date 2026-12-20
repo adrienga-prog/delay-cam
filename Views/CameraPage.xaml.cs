@@ -506,6 +506,7 @@ namespace Delay_Cam.Views
             const string infoAction = "Infos version";
 #if ANDROID
             const string systemAction = "État système (veille, thermique)";
+            const string resetHighSpeedAction = "Réinitialiser les cadences testées";
 #endif
 
             // L'état système n'a de sens que sur Android (cible réelle du pipeline caméra).
@@ -514,6 +515,7 @@ namespace Delay_Cam.Views
                 rotate0, rotate90, rotate180, rotate270,
 #if ANDROID
                 systemAction,
+                resetHighSpeedAction,
 #endif
                 showAction, copyAction, shareCameraAction, shareAction, infoAction
             };
@@ -562,6 +564,15 @@ namespace Delay_Cam.Views
                             "OK");
                         break;
                     }
+#endif
+
+#if ANDROID
+                    // Les cadences haute cadence sont mémorisées par caméra après vérification :
+                    // ce menu permet de repartir de zéro (firmware mis à jour, faux noir).
+                    case resetHighSpeedAction:
+                        CameraView.ResetHighSpeedMemory();
+                        UpdateStatus("Cadences testées réinitialisées", autoClear: true);
+                        break;
 #endif
 
                     case showAction:

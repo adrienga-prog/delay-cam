@@ -92,6 +92,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         private bool _externalMatrixLogged;
         private long _externalBlackSinceMs;
         private bool _externalBlackChecked;
+        private int _externalBlackSamples;
         private JavaNio.ByteBuffer? _sampleBuffer;
 
         private byte[]? _frameBuffer;
@@ -164,6 +165,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _emptySinceMs = 0;
                 _emptyReported = false;
                 _firstFrameLogged = false;
+                _externalBlackSamples = 0;
 
                 int error = GLES20.GlGetError();
                 if (error != GLES20.GlNoError)
@@ -552,16 +554,23 @@ namespace Delay_Cam.Platforms.Android.Camera
 
             AppLog.Error("GL",
                 "Aperçu noir en haute cadence : la SurfaceTexture d'aperçu ne reçoit aucune image " +
-                "(le HAL n'alimente peut-être que la surface d'encodage)");
+                "(le HAL n'alimente peut-être que la surface d'encodage) → cadence mémorisée " +
+                "comme inutilisable sur cette caméra");
 
-            Engine?.ReportStatus("Haute cadence : aperçu indisponible sur cet appareil");
+            // Signature sans ambiguïté : aucune image du tout. Le moteur mémorise la
+            // cadence comme inutilisable et repart en session normale.
+            Engine?.ReportHighSpeedUnusable("aucune image sur la SurfaceTexture d'aperçu");
         }
 
         /// <summary>
-        /// Certains HAL (MagicOS/HONOR) livrent des images **vides** à la SurfaceTexture
-        /// d'aperçu en session contrainte : le compteur de frames monte, l'écran reste noir.
-        /// On échantillonne le framebuffer une fois après 4 s : s'il est noir, on rend la
-        /// main au moteur, qui repasse en session normale plutôt que d'afficher du noir.
+        /// Certains HAL (MagicOS/HONOR, frontale du Pura en 240 fps) livrent des images
+        /// **vides** à la SurfaceTexture d'aperçu en session contrainte : le compteur de
+        /// frames monte, l'écran reste noir ou violet.
+        ///
+        /// On échantillonne 5 zones du framebuffer **deux fois** (5 s, puis 2 s plus tard) :
+        /// une scène simplement très sombre ne doit pas faire condamner la cadence sur une
+        /// mesure unique. Une confirmation (max ≥ 8/255) mémorise la cadence comme valide ;
+        /// deux mesures noires la mémorisent comme **inutilisable** sur cette caméra.
         /// </summary>
         private void CheckExternalBlackness()
         {
@@ -580,68 +589,88 @@ namespace Delay_Cam.Platforms.Android.Camera
                 return;
             }
 
-            if (now - _externalBlackSinceMs < 5000) return;
-
-            _externalBlackChecked = true;
+            long waitMs = _externalBlackSamples == 0 ? 5000 : 2000;
+            if (now - _externalBlackSinceMs < waitMs) return;
 
             try
             {
-                const int patch = 16;
-                int width = Math.Max(patch, _viewWidth);
-                int height = Math.Max(patch, _viewHeight);
+                int max = SampleFramebufferMaximum();
 
-                int[] xs = [0, width - patch, 0, width - patch, (width - patch) / 2];
-                int[] ys = [0, 0, height - patch, height - patch, (height - patch) / 2];
-
-                _sampleBuffer ??= JavaNio.ByteBuffer.AllocateDirect(patch * patch * 4);
-
-                int max = 0;
-
-                for (int zone = 0; zone < xs.Length; zone++)
-                {
-                    _sampleBuffer.Clear();
-
-                    GLES20.GlReadPixels(
-                        xs[zone], ys[zone], patch, patch,
-                        GLES20.GlRgba, GLES20.GlUnsignedByte, _sampleBuffer);
-
-                    _sampleBuffer.Position(0);
-
-                    for (int i = 0; i < patch * patch; i++)
-                    {
-                        int r = _sampleBuffer.Get() & 0xFF;
-                        int g = _sampleBuffer.Get() & 0xFF;
-                        int b = _sampleBuffer.Get() & 0xFF;
-                        _sampleBuffer.Get();
-
-                        max = Math.Max(max, Math.Max(r, Math.Max(g, b)));
-                    }
-                }
-
-                // Seuil très bas : on ne dénonce que le noir **complet** (surface jamais
-                // remplie). Une image simplement sombre (capteur à 60 fps en basse lumière,
-                // mesurée à 16/255 sur le HONOR) ne doit pas déclencher d'alerte.
                 if (max >= 8)
                 {
+                    _externalBlackChecked = true;
+
                     AppLog.Info("GL",
                         $"Aperçu haute cadence confirmé ({Interlocked.Read(ref _externalFrames)} images, " +
                         $"max {max}/255 sur 5 zones)");
+
+                    Engine?.ReportHighSpeedConfirmed();
                     return;
                 }
+
+                if (_externalBlackSamples++ == 0)
+                {
+                    AppLog.Warn("GL",
+                        $"Aperçu noir en haute cadence : première mesure à {max}/255, " +
+                        "confirmation de la mesure dans 2 s");
+
+                    _externalBlackSinceMs = now;
+                    return;
+                }
+
+                _externalBlackChecked = true;
 
                 long frames = Interlocked.Read(ref _externalFrames);
 
                 AppLog.Error("GL",
                     $"Aperçu noir en haute cadence malgré {frames} images reçues " +
-                    $"(5 zones échantillonnées, max {max}/255) : le HAL remplit la SurfaceTexture " +
-                    "avec du noir → repasser en 30 fps pour retrouver l'image");
+                    $"(2 mesures sur 5 zones, max {max}/255) : le HAL remplit la SurfaceTexture " +
+                    "avec du noir → cadence mémorisée comme inutilisable sur cette caméra");
 
-                Engine?.ReportStatus("Haute cadence : aperçu noir (limitation du HAL) — repasser en 30 fps");
+                Engine?.ReportHighSpeedUnusable("aperçu noir malgré des images reçues");
             }
             catch (Exception ex)
             {
                 AppLog.Warn("GL", $"Échantillon de l'aperçu illisible : {ex.Message}");
             }
+        }
+
+        /// <summary>Valeur maximale (0-255) lue sur 5 zones réparties du framebuffer.</summary>
+        private int SampleFramebufferMaximum()
+        {
+            const int patch = 16;
+            int width = Math.Max(patch, _viewWidth);
+            int height = Math.Max(patch, _viewHeight);
+
+            int[] xs = [0, width - patch, 0, width - patch, (width - patch) / 2];
+            int[] ys = [0, 0, height - patch, height - patch, (height - patch) / 2];
+
+            _sampleBuffer ??= JavaNio.ByteBuffer.AllocateDirect(patch * patch * 4);
+
+            int max = 0;
+
+            for (int zone = 0; zone < xs.Length; zone++)
+            {
+                _sampleBuffer.Clear();
+
+                GLES20.GlReadPixels(
+                    xs[zone], ys[zone], patch, patch,
+                    GLES20.GlRgba, GLES20.GlUnsignedByte, _sampleBuffer);
+
+                _sampleBuffer.Position(0);
+
+                for (int i = 0; i < patch * patch; i++)
+                {
+                    int r = _sampleBuffer.Get() & 0xFF;
+                    int g = _sampleBuffer.Get() & 0xFF;
+                    int b = _sampleBuffer.Get() & 0xFF;
+                    _sampleBuffer.Get();
+
+                    max = Math.Max(max, Math.Max(r, Math.Max(g, b)));
+                }
+            }
+
+            return max;
         }
 
         private sealed class ExternalFrameListener(PreviewRenderer renderer)
@@ -666,6 +695,7 @@ namespace Delay_Cam.Platforms.Android.Camera
             _externalEmptyLogged = false;
             _externalBlackSinceMs = 0;
             _externalBlackChecked = false;
+            _externalBlackSamples = 0;
             _geometryDirty = true;
         }
 

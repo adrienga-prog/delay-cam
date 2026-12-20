@@ -34,6 +34,22 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// </summary>
         private static readonly bool EnableHighSpeedCapture = true;
 
+        /// <summary>
+        /// Cadences proposées par le sélecteur. La détection « vérifiée » ne raisonne que
+        /// sur ces valeurs : 30 fps est toujours servi par la session normale.
+        /// </summary>
+        private static readonly int[] HighSpeedCandidateFps = [60, 120, 240];
+
+        /// <summary>
+        /// Préfixe des verdicts mémorisés par couple (caméra, cadence).
+        ///
+        /// Certains HAL (la frontale du Pura, par exemple) **annoncent** 240 fps dans
+        /// `getHighSpeedVideoFpsRanges` alors que la session contrainte ne produit qu'un
+        /// aperçu noir ou aucune image. Les capacités sont donc **vérifiées à l'exécution**
+        /// puis mémorisées : une cadence qui casse l'image n'est plus proposée.
+        /// </summary>
+        private const string HighSpeedPreferencePrefix = "delaycam.highspeed";
+
         private readonly global::Android.Content.Context _context;
         private readonly DelayFrameRing _ring;
         private readonly byte[] _previewScratch = new byte[DelayCamSettings.PreviewFrameBytes];
@@ -307,9 +323,27 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// </summary>
         private void UpdateMaxSupportedFps()
         {
-            int highSpeedMax = _highSpeedConfigs.Count == 0
-                ? 0
-                : _highSpeedConfigs.Max(config => config.FpsMax);
+            // Cadence haute cadence **promettable** : uniquement les valeurs du sélecteur
+            // réellement déclarées par le HAL *et* non déjà jugées inutilisables sur cette
+            // caméra (session acceptée mais aperçu noir / aucune image).
+            int highSpeedMax = 0;
+            int refusedForCamera = 0;
+
+            foreach (var config in _highSpeedConfigs)
+            {
+                foreach (int fps in HighSpeedCandidateFps)
+                {
+                    if (fps < config.FpsMin || fps > config.FpsMax || fps <= highSpeedMax) continue;
+
+                    if (IsHighSpeedKnownBad(fps))
+                    {
+                        refusedForCamera++;
+                        continue;
+                    }
+
+                    highSpeedMax = fps;
+                }
+            }
 
             int normalMax = _aeFpsRanges.Count == 0
                 ? 0
@@ -341,7 +375,8 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 AppLog.Info("Camera",
                     $"Cadence maximale tenable : {deliverable} fps (capteur : haute cadence " +
-                    $"{highSpeedMax} fps, plages AE {normalMax} fps, session haute cadence " +
+                    $"vérifiée {highSpeedMax} fps{(refusedForCamera > 0 ? $", {refusedForCamera} refusée(s) sur cet appareil" : string.Empty)}, " +
+                    $"plages AE {normalMax} fps, session haute cadence " +
                     $"{(EnableHighSpeedCapture ? "activée" : "désactivée")})");
             }
 
@@ -356,6 +391,145 @@ namespace Delay_Cam.Platforms.Android.Camera
             }
 
             CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        // -------------------------------------- capacités haute cadence vérifiées
+
+        /// <summary>Clé de préférence du verdict d'un couple (caméra, cadence).</summary>
+        private static string HighSpeedPreferenceKey(string cameraId, int fps) =>
+            $"{HighSpeedPreferencePrefix}.{cameraId}.{fps}";
+
+        /// <summary>
+        /// Ce couple (caméra, cadence) a-t-il déjà été jugé **inutilisable** sur cet appareil ?
+        ///
+        /// Correctif du « le HAL annonce 240 fps mais l'image est cassée » : la déclaration
+        /// seule ne suffit pas, un essai réel (images reçues + aperçu non noir) fait foi et
+        /// est mémorisé.
+        /// </summary>
+        private bool IsHighSpeedKnownBad(int fps)
+        {
+            if (string.IsNullOrEmpty(_cameraId)) return false;
+
+            try
+            {
+                return global::Microsoft.Maui.Storage.Preferences
+                    .Get(HighSpeedPreferenceKey(_cameraId, fps), string.Empty) == "ko";
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void RememberHighSpeedResult(bool ok)
+        {
+            if (string.IsNullOrEmpty(_cameraId)) return;
+
+            string key = HighSpeedPreferenceKey(_cameraId, _requestedFps);
+            string value = ok ? "ok" : "ko";
+
+            try
+            {
+                if (global::Microsoft.Maui.Storage.Preferences.Get(key, string.Empty) == value) return;
+
+                global::Microsoft.Maui.Storage.Preferences.Set(key, value);
+
+                LogHub.Camera.Info(
+                    $"Capacité haute cadence mémorisée : caméra {_cameraId}, {_requestedFps} fps → " +
+                    (ok ? "utilisable" : "INUTILISABLE (ne sera plus proposée)"));
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Camera", $"Mémorisation de la capacité haute cadence impossible : {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// La session contrainte fonctionne réellement (images reçues **et** aperçu non
+        /// noir) : le couple (caméra, cadence) est mémorisé comme utilisable.
+        /// </summary>
+        internal void ReportHighSpeedConfirmed()
+        {
+            if (!_highSpeed) return;
+
+            RememberHighSpeedResult(ok: true);
+        }
+
+        /// <summary>
+        /// La session contrainte est acceptée par le HAL mais **inutilisable** : aperçu noir
+        /// ou aucune image. Le couple (caméra, cadence) est mémorisé comme inutilisable — le
+        /// sélecteur ne le proposera plus — puis on repart en session normale.
+        /// </summary>
+        internal void ReportHighSpeedUnusable(string reason)
+        {
+            if (!_highSpeed || _highSpeedUnsupported) return;
+
+            RememberHighSpeedResult(ok: false);
+
+            _highSpeedUnsupported = true;
+
+            LogHub.Camera.Error(
+                $"Haute cadence {_requestedFps} fps inutilisable sur la caméra {_cameraId ?? "?"} " +
+                $"({reason}) : verdict mémorisé, cadence retirée du sélecteur, retour au mode normal");
+
+            // Recalcule la cadence promettable (la valeur fautive est désormais écartée) :
+            // CaptureFpsAdjusted et CapabilitiesChanged mettent l'UI à jour.
+            UpdateMaxSupportedFps();
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                if (!_shouldBeRunning) return;
+
+                Raise("Haute cadence inutilisable sur cette caméra : mode normal rétabli");
+                StopCore("haute cadence inutilisable");
+                StartCore();
+            });
+        }
+
+        /// <summary>
+        /// Oublie les verdicts mémorisés (menu Diagnostic). Utile après une mise à jour du
+        /// firmware, ou si un « aperçu noir » venait en réalité d'une scène très sombre.
+        /// </summary>
+        public void ResetHighSpeedMemory()
+        {
+            try
+            {
+                var manager = _cameraManager
+                    ?? _context.GetSystemService(global::Android.Content.Context.CameraService)
+                        as CameraManager;
+
+                var ids = manager?.GetCameraIdList() ?? [];
+
+                int cleared = 0;
+
+                foreach (var id in ids)
+                {
+                    foreach (int fps in HighSpeedCandidateFps)
+                    {
+                        string key = HighSpeedPreferenceKey(id, fps);
+                        if (!global::Microsoft.Maui.Storage.Preferences.ContainsKey(key)) continue;
+
+                        global::Microsoft.Maui.Storage.Preferences.Remove(key);
+                        cleared++;
+                    }
+                }
+
+                _highSpeedUnsupported = false;
+                UpdateMaxSupportedFps();
+
+                LogHub.Camera.Info(
+                    $"Capacités haute cadence réinitialisées ({cleared} verdict(s) oublié(s))");
+
+                if (_running)
+                {
+                    RestartPipeline("capacités haute cadence réinitialisées");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Camera",
+                    $"Réinitialisation des capacités haute cadence impossible : {ex.Message}");
+            }
         }
 
         public void SetDelaySeconds(double seconds)
@@ -1170,7 +1344,7 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                 MainThread.BeginInvokeOnMainThread(() =>
                 {
-                    FallbackFromHighSpeed(reason);
+                    FallbackFromHighSpeed(reason, capabilityIssue: false);
                     _thermalFallbackScheduled = false;
                 });
             }
@@ -1327,6 +1501,16 @@ namespace Delay_Cam.Platforms.Android.Camera
                 AppLog.Warn("Camera",
                     $"Haute cadence déjà refusée par cet appareil : capture en mode normal " +
                     $"({_captureWidth}x{_captureHeight}, 30 fps max)");
+                return;
+            }
+
+            // Capacité déclarée mais **vérifiée inutilisable** sur cette caméra : on ne
+            // retente pas (session acceptée puis aperçu noir / aucune image).
+            if (IsHighSpeedKnownBad(_requestedFps))
+            {
+                LogHub.Camera.Warn(
+                    $"Haute cadence {_requestedFps} fps déjà jugée inutilisable sur cette caméra " +
+                    "(aperçu noir ou aucune image) : capture en mode normal");
                 return;
             }
 
@@ -1585,7 +1769,7 @@ namespace Delay_Cam.Platforms.Android.Camera
                         : $"{DelayCamSettings.CaptureWidth}x{DelayCamSettings.CaptureHeight} NON supporté : " +
                           "la session risque d'échouer (écran noir)");
 
-                LogHighSpeedCapabilities(map);
+                LogHighSpeedCapabilities(characteristics, map);
             }
             catch (Exception ex)
             {
@@ -1597,7 +1781,9 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// Récupère les configurations haute cadence (120/240 fps) exposées par le
         /// capteur : ce sont les seules utilisables dans une session contrainte.
         /// </summary>
-        private void LogHighSpeedCapabilities(global::Android.Hardware.Camera2.Params.StreamConfigurationMap? map)
+        private void LogHighSpeedCapabilities(
+            CameraCharacteristics characteristics,
+            global::Android.Hardware.Camera2.Params.StreamConfigurationMap? map)
         {
             _highSpeedConfigs.Clear();
 
@@ -1619,6 +1805,20 @@ namespace Delay_Cam.Platforms.Android.Camera
                 if (sizes == null || sizes.Length == 0)
                 {
                     AppLog.Warn("Camera", "Aucune taille haute cadence : 120/240 fps impossible sur cette caméra");
+                    return;
+                }
+
+                // Les sessions contraintes exigent le niveau FULL (1) ou LEVEL_3 (3) : sur
+                // LEGACY (2) et EXTERNAL (4), le HAL annonce parfois des plages haute
+                // cadence qu'il ne sait pas servir (aperçu noir). On ne les propose pas.
+                int hardwareLevel = (characteristics.Get(CameraCharacteristics.InfoSupportedHardwareLevel)
+                    as Java.Lang.Integer)?.IntValue() ?? -1;
+
+                if (hardwareLevel is 2 or 4)
+                {
+                    AppLog.Warn("Camera",
+                        $"Niveau matériel {(hardwareLevel == 2 ? "LEGACY" : "EXTERNAL")} : " +
+                        "haute cadence non proposée (sessions contraintes non fiables sur ce niveau)");
                     return;
                 }
 
@@ -2283,9 +2483,17 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// Abandonne la haute cadence et repart en capture normale : évite l'aperçu figé ou
         /// coloré (SurfaceTexture jamais alimentée) qui suivait un refus de session.
         /// </summary>
-        private void FallbackFromHighSpeed(string reason)
+        private void FallbackFromHighSpeed(string reason, bool capabilityIssue = true)
         {
             if (!_highSpeed) return;
+
+            // Refus / échec de la session contrainte : c'est un aveu du HAL, la cadence ne
+            // doit plus être proposée au prochain lancement. Un repli **thermique** n'est
+            // pas un défaut de capacité : il ne doit pas condamner la cadence.
+            if (capabilityIssue)
+            {
+                RememberHighSpeedResult(ok: false);
+            }
 
             _highSpeed = false;
             _highSpeedUnsupported = true;
@@ -2462,6 +2670,10 @@ namespace Delay_Cam.Platforms.Android.Camera
         private void OnHighSpeedUnsupported(string reason)
         {
             if (_highSpeedUnsupported) return;
+
+            // Le HAL refuse la session contrainte pour la cadence demandée : verdict
+            // mémorisé, la cadence ne sera plus proposée sur cette caméra.
+            RememberHighSpeedResult(ok: false);
 
             _highSpeedUnsupported = true;
 

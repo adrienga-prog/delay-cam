@@ -53,6 +53,9 @@ namespace Delay_Cam.Controls
 
         /// <summary>Impose la correction d'orientation de l'aperçu (0/90/180/270).</summary>
         void SetPreviewRotation(int degrees);
+
+        /// <summary>Oublie les capacités haute cadence mémorisées sur l'appareil.</summary>
+        void ResetHighSpeedMemory();
     }
 
     public class DelayedCameraView : View
@@ -125,6 +128,13 @@ namespace Delay_Cam.Controls
 
         /// <summary>Impose la correction d'orientation de l'aperçu (0/90/180/270).</summary>
         public void SetPreviewRotation(int degrees) => NativeHandler?.SetPreviewRotation(degrees);
+
+        /// <summary>
+        /// Oublie les cadences haute cadence mémorisées comme inutilisables sur cet appareil
+        /// (menu Diagnostic). À utiliser après une mise à jour du firmware, ou si un
+        /// « aperçu noir » venait d'une scène très sombre.
+        /// </summary>
+        public void ResetHighSpeedMemory() => NativeHandler?.ResetHighSpeedMemory();
 
         /// <summary>Handler natif, quel que soit la plateforme (voir IDelayedCameraHandler).</summary>
         private IDelayedCameraHandler? NativeHandler => Handler as IDelayedCameraHandler;
@@ -336,6 +346,12 @@ namespace Delay_Cam.Controls
             _engine?.SetPreviewRotation(degrees);
         }
 
+        public void ResetHighSpeedMemory()
+        {
+            AppLog.Info("Pipeline", "Réinitialisation des capacités haute cadence demandée depuis l'UI");
+            _engine?.ResetHighSpeedMemory();
+        }
+
         public void StopPreview() => _engine?.Stop();
 
         public bool StartRecording() => _engine?.StartRecording() ?? false;
@@ -386,6 +402,8 @@ namespace Delay_Cam.Controls
 
         // Implémentation neutre : le pipeline caméra n'existe pas (encore) sur iOS.
         public bool IsEngineRunning => false;
+
+        public void ResetHighSpeedMemory() { }
 
         public int MaxSupportedFps => 0;
 
@@ -485,6 +503,8 @@ namespace Delay_Cam.Controls
         // Implémentation neutre : maquette d'interface, aucun pipeline caméra.
         public bool IsEngineRunning => false;
 
+        public void ResetHighSpeedMemory() { }
+
         public int MaxSupportedFps => 0;
 
         public float MinZoom => 1f;
@@ -534,6 +554,8 @@ namespace Delay_Cam.Controls
 
         // Plateforme non prise en charge : implémentation neutre.
         public bool IsEngineRunning => false;
+
+        public void ResetHighSpeedMemory() { }
 
         public int MaxSupportedFps => 0;
 

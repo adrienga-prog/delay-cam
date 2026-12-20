@@ -141,6 +141,13 @@ caméra logique (Pura et la plupart des flagships) — le HONOR n'en expose pas.
 
 ## Limites connues
 
+- **La haute cadence annoncée n'est pas une garantie.** Certains HAL (frontale du Pura
+  en 240 fps) déclarent une plage que la session contrainte ne sert pas : images noires
+  ou absentes. L'application **vérifie donc à l'exécution** (images reçues + aperçu non
+  noir), mémorise le verdict par caméra et retire du sélecteur une cadence qui casse
+  l'aperçu. Menu Diagnostic → *Réinitialiser les cadences testées* pour repartir de zéro
+  (firmware mis à jour, ou faux positif en scène très sombre).
+
 - Le ralenti (120/240 fps) dépend du matériel : une session Camera2 « normale »
   plafonne autour de 30-60 fps. Le FPS de capture demandé est donc borné par le
   débit réel de la taille retenue (`CameraEngine.ReadMaxFrameRateForCaptureSize`)
@@ -280,7 +287,11 @@ Catégories : `Env`, `App`/`AppLog`, `Lifecycle`, `Pipeline`, `Camera`, `Capture
    - `Erreur caméra : … (code …) — cause probable : …` ;
    - `Aucune frame depuis N ms … → récupération` (chien de garde) ;
    - `Configuration de la session refusée` / `Exception pendant le traitement
-     d'une frame` (avec pile complète).
+     d'une frame` (avec pile complète) ;
+   - `Haute cadence N fps inutilisable sur la caméra X (aperçu noir …)` : le HAL
+     déclarait la cadence mais ne la sert pas — verdict mémorisé, cadence retirée du
+     sélecteur ;
+   - `Capacité haute cadence mémorisée : caméra X, N fps → utilisable / INUTILISABLE`.
 
    Le chien de garde se réarme uniquement après publication d'une frame exploitable
    dans le buffer (ou après progression de l'encodeur en haute cadence). Une image
