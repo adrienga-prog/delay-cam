@@ -148,8 +148,6 @@
 
         <!-- Images -->
         <MauiImage Include="Resources\Images\*" />
-        <MauiImage Include="ico\clair.png" Link="clair_interface.png" />
-        <MauiImage Include="ico\sombre.png" Link="sombre_interface.png" />
 
         <MauiImage
             Update="Resources\Images\dotnet_bot.png"

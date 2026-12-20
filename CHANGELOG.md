@@ -18,6 +18,22 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.11-beta.1] - 2026-12-20
+
+Le logo ne sert **que d'icône d'application** : il est retiré de la barre de titre, qui
+retrouve son libellé + version. `versionCode` **1011**.
+
+### Corrigé — logo affiché à côté du titre
+- `Shell.TitleView` (`Views/CameraPage.xaml`) retrouve sa disposition d'origine : nom de
+  l'application et version empilés, **sans image**.
+- `Delay Cam.csproj` : les entrées `MauiImage` `clair_interface.png` /
+  `sombre_interface.png` sont supprimées ; `ico/clair.png` ne sert plus qu'à `MauiIcon`.
+  Aucune image n'est donc embarquée en plus pour l'interface.
+- `ico/sombre.png` n'est plus référencé par le build (fichier conservé dans le dépôt,
+  sans rôle actif).
+
+---
+
 ## [0.10.10-beta.1] - 2026-12-20
 
 Nouvelle identité visuelle : icône d'application unifiée et logo dans la barre de
@@ -32,6 +48,7 @@ titre, adapté au thème clair / sombre. `versionCode` **1010**.
   en variante claire ou sombre selon le thème
   (`{AppThemeBinding Light=clair_interface.png, Dark=sombre_interface.png}`). Le nom de
   l'application et son numéro de version restent affichés à côté.
+  **Retiré en 0.10.11** : le logo ne sert finalement que d'icône d'application.
 
 ### Modifié
 - `Views/CameraPage.xaml` : `Shell.TitleView` passe d'une pile verticale (titre +
