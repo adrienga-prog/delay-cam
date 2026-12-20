@@ -18,6 +18,30 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.16-beta.1] - 2026-12-20
+
+Icône calée sur la taille **mesurée à l'écran**, par comparaison avec l'application
+tachymètre installée sur le même appareil. `versionCode` **1016**.
+
+### Corrigé — icône trop petite
+- La 0.10.15 plaçait la vignette à 61 % du canevas : mesure sur le lanceur, le visuel
+  occupait **111 px** dans une cellule de 176 px (63 %), alors que l'icône de l'app
+  tachymètre — même lanceur, même cellule — occupe **165 px (94 %)**. L'icône paraissait
+  donc plus petite que les autres.
+- `ArtworkScale` passe à **0,94** : la vignette couvre la même surface que celle de
+  l'application de référence, avec une fine marge qui évite que le masque rond ne coupe
+  net le bord de la vignette.
+- La taille reste portée par les fichiers (`ico/appicon_clair.png`,
+  `ico/appicon_sombre.png`), pas par un `ForegroundScale` : icône claire, icône sombre et
+  icônes de nuit ont la même échelle.
+
+### Méthode
+- Contrôle par **mesure de pixels** sur capture d'écran (position et dimension du visuel
+  dans la cellule du lanceur), plutôt qu'à l'appréciation visuelle : c'est ce qui a
+  permis de trancher entre « trop gros » et « trop petit ».
+
+---
+
 ## [0.10.15-beta.1] - 2026-12-20
 
 Taille de l'icône fixée **dans les fichiers** (vignette à 61 % du canevas = zone sûre

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Prépare toutes les icônes de l'application : sources détourées et mises à l'échelle,
     puis ressources Android de nuit (mipmap-night-*).
@@ -10,9 +10,9 @@
        noir opaque ; ce fond est rendu transparent (sinon les coins de la vignette
        apparaissent en noir sur le masque du lanceur).
     2. Mise à l'échelle — la vignette est inscrite dans le canevas à $ArtworkScale
-       (0,61 = 66 dp sur 108 dp, la « safe zone » officielle d'Android). La taille de
-       l'icône est donc portée par les fichiers : le <MauiIcon> de « Delay Cam.csproj »
-       ne redimensionne plus rien.
+       (0,94 : même occupation que l'icône de l'app tachymètre sur le même lanceur).
+       La taille de l'icône est donc portée par les fichiers : le <MauiIcon> de
+       « Delay Cam.csproj » ne redimensionne plus rien.
     3. Icône de nuit — Platforms\Android\Resources\mipmap-night-<densité>\ (appicon.png,
        appicon_round.png, appicon_foreground.png) est généré depuis la variante sombre :
        Android choisit ces ressources quand le système est en thème sombre.
@@ -27,9 +27,10 @@
 #>
 [CmdletBinding()]
 param(
-    # Part du canevas (108 dp) occupée par la vignette. 0,61 = 66 dp = zone sûre
-    # officielle d'Android ; 0,72 remplit tout le masque (rendu « trop gros »).
-    [double]$ArtworkScale = 0.61,
+    # Part du canevas (108 dp) occupée par la vignette. 0,94 reproduit exactement le
+    # rendu de l'app tachymètre sur le même lanceur (visuel à 165 px dans une cellule de
+    # 176 px) ; 0,61 laissait une icône visiblement plus petite que les autres.
+    [double]$ArtworkScale = 0.94,
     [string]$Background = '#455A64',
     [string]$ResourcesDirectory = 'Platforms\Android\Resources'
 )
@@ -249,4 +250,28 @@ $brush.Dispose()
 
 Write-Host ''
 Write-Host "Terminé : vignette à $([math]::Round($ArtworkScale * 100)) % du canevas (fond $Background)." -ForegroundColor Green
+
+
+# --- Contrôle final : la couche de nuit doit avoir la même échelle que la claire ----
+# (une régénération partielle a déjà laissé une icône de nuit à l'ancienne échelle)
+$checkPath = Join-Path $resourcesRoot 'mipmap-night-xxxhdpi\appicon_foreground.png'
+if (Test-Path $checkPath) {
+    $check = [System.Drawing.Bitmap]::FromFile($checkPath)
+    $checkMinX = $check.Width
+    $checkMaxX = -1
+    for ($y = 0; $y -lt $check.Height; $y++) {
+        for ($x = 0; $x -lt $check.Width; $x++) {
+            if ($check.GetPixel($x, $y).A -gt 8) {
+                if ($x -lt $checkMinX) { $checkMinX = $x }
+                if ($x -gt $checkMaxX) { $checkMaxX = $x }
+            }
+        }
+    }
+    $checkRatio = [math]::Round(($checkMaxX - $checkMinX + 1) / $check.Width, 3)
+    $check.Dispose()
+    if ([math]::Abs($checkRatio - $ArtworkScale) -gt 0.02) {
+        throw "Icône de nuit incohérente : $checkRatio au lieu de $ArtworkScale — relancer le script (ressources non régénérées)."
+    }
+    Write-Host "Contrôle : icône de nuit à $([math]::Round($checkRatio * 100, 1)) % du canevas — cohérente avec l'icône claire." -ForegroundColor Green
+}
 

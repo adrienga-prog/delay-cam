@@ -56,20 +56,27 @@ Une seule commande régénère tout (détourage + mise à l'échelle + icônes d
 powershell -ExecutionPolicy Bypass -File scripts\Generate-Icons.ps1
 ```
 
-Le script inscrit la vignette à **61 % du canevas** (= 66 dp sur les 108 dp d'une icône
-adaptative, la « safe zone » officielle d'Android) puis écrit
-`Platforms\Android\Resources\mipmap-night-<densité>\` (`appicon.png`, `appicon_round.png`,
-`appicon_foreground.png`). Android choisit ces fichiers quand le système est en thème
-sombre.
+Le script inscrit la vignette à **94 % du canevas**. Cette valeur n'est pas théorique :
+elle a été mesurée sur le lanceur de l'appareil, en comparant avec l'icône de l'app
+tachymètre (même cellule) — 165 px de visuel dans une cellule de 176 px. À 61 % (zone
+sûre théorique d'Android), l'icône paraissait plus petite que les autres applications.
+
+Le script écrit aussi `Platforms\Android\Resources\mipmap-night-<densité>\` (`appicon.png`,
+`appicon_round.png`, `appicon_foreground.png`). Android choisit ces fichiers quand le
+système est en thème sombre.
 
 La taille est donc portée par les **fichiers** : le `<MauiIcon>` de `Delay Cam.csproj` ne
 porte plus de `ForegroundScale`, et l'icône claire comme l'icône sombre utilisent la même
-échelle. Pour agrandir ou réduire, un seul réglage :
+échelle. Pour ajuster, un seul réglage :
 
 ```powershell
-# 0,72 remplit tout le masque (rendu « trop gros ») ; 0,50 laisse plus de marge
-powershell -ExecutionPolicy Bypass -File scripts\Generate-Icons.ps1 -ArtworkScale 0.66
+# 0,94 = taille de référence mesurée ; 0,80 = sensiblement plus petit
+powershell -ExecutionPolicy Bypass -File scripts\Generate-Icons.ps1 -ArtworkScale 0.94
 ```
+
+Pour vérifier le rendu réel, mesurer sur une capture d'écran du lanceur le visuel de
+l'icône et le comparer à une icône de référence : `adb shell screencap -p /sdcard/s.png`
+puis analyse des pixels (le visuel doit occuper ≈ 94 % de la cellule).
 
 ## Mémoire et performances
 
