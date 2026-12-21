@@ -9,9 +9,10 @@
     1. Détourage — ico\clair.png et ico\sombre.png sont des PNG 24 bits dont le fond est
        noir opaque ; ce fond est rendu transparent (sinon les coins de la vignette
        apparaissent en noir sur le masque du lanceur).
-    2. Mise à l'échelle — la vignette est inscrite dans le canevas à $ArtworkScale
-       (0,94 : même occupation que l'icône de l'app tachymètre sur le même lanceur).
-       La taille de l'icône est donc portée par les fichiers : le <MauiIcon> de
+    2. Mise à l'échelle — chaque vignette est inscrite dans le canevas à son échelle
+       ($ClairScale / $SombreScale) : la vignette claire, lumineuse, remplit
+       visuellement l'icône plus que la sombre et demande donc une valeur plus basse.
+       La taille est donc portée par les fichiers : le <MauiIcon> de
        « Delay Cam.csproj » ne redimensionne plus rien.
     3. Icône de nuit — Platforms\Android\Resources\mipmap-night-<densité>\ (appicon.png,
        appicon_round.png, appicon_foreground.png) est généré depuis la variante sombre :
@@ -27,10 +28,12 @@
 #>
 [CmdletBinding()]
 param(
-    # Part du canevas (108 dp) occupée par la vignette. 0,94 reproduit exactement le
-    # rendu de l'app tachymètre sur le même lanceur (visuel à 165 px dans une cellule de
-    # 176 px) ; 0,61 laissait une icône visiblement plus petite que les autres.
-    [double]$ArtworkScale = 0.94,
+    # Échelle de la vignette CLAIRE (thème clair). Mesuré : les deux vignettes ont la
+    # même géométrie (0,94), mais la blanche est très contrastée sur l'ardoise et
+    # paraît plus grosse — d'où ces 6 % de moins pour un rendu identique à l'œil.
+    [double]$ClairScale = 0.88,
+    # Échelle de la vignette SOMBRE (thème sombre), validée sur l'appareil.
+    [double]$SombreScale = 0.94,
     [string]$Background = '#455A64',
     [string]$ResourcesDirectory = 'Platforms\Android\Resources'
 )
@@ -159,31 +162,66 @@ function Initialize-Graphics($graphics) {
     $graphics.SmoothingMode = 'AntiAlias'
 }
 
-# Détoure la source puis l'inscrit dans un canevas carré à $scale.
+# Prépare une icône : récupère la vignette (détourage si le fond est opaque), puis
+# l'inscrit dans un canevas carré à $scale — la mesure se fait sur la VIGNETTE
+# elle-même (bbox des pixels opaques), pas sur le fichier : deux sources ayant des
+# marges internes différentes donnent ainsi exactement la même taille d'icône.
 function New-AppIcon([string]$source, [string]$destination, [int]$size, [double]$scale) {
-    $scratch = Join-Path $env:TEMP ("gdcam-cutout-" + [System.IO.Path]::GetFileName($source))
-    [IconCutout]::Run($source, $scratch, 60) | Out-Null
+    $artworkPath = $source
+    $scratch = $null
+
+    # Détourage uniquement si le fichier n'a pas de transparence (PNG 24 bits).
+    $probe = [System.Drawing.Bitmap]::FromFile($source)
+    $hasAlpha = $false
+    for ($y = 0; $y -lt $probe.Height -and -not $hasAlpha; $y += 7) {
+        for ($x = 0; $x -lt $probe.Width; $x += 7) {
+            if ($probe.GetPixel($x, $y).A -lt 250) { $hasAlpha = $true; break }
+        }
+    }
+    $probe.Dispose()
+
+    if (-not $hasAlpha) {
+        $scratch = Join-Path $env:TEMP ("gdcam-cutout-" + [System.IO.Path]::GetFileName($source))
+        [IconCutout]::Run($source, $scratch, 60) | Out-Null
+        $artworkPath = $scratch
+    }
+
+    # Bbox de la vignette (pixels opaques)
+    $artwork = [System.Drawing.Bitmap]::FromFile($artworkPath)
+    $minX = $artwork.Width; $minY = $artwork.Height; $maxX = -1; $maxY = -1
+    for ($y = 0; $y -lt $artwork.Height; $y++) {
+        for ($x = 0; $x -lt $artwork.Width; $x++) {
+            if ($artwork.GetPixel($x, $y).A -gt 8) {
+                if ($x -lt $minX) { $minX = $x }
+                if ($x -gt $maxX) { $maxX = $x }
+                if ($y -lt $minY) { $minY = $y }
+                if ($y -gt $maxY) { $maxY = $y }
+            }
+        }
+    }
+    if ($maxX -lt 0) { throw "Vignette introuvable dans $source" }
+    $sourceRect = New-Object System.Drawing.Rectangle $minX, $minY, ($maxX - $minX + 1), ($maxY - $minY + 1)
 
     $canvas = New-Canvas $size
     $graphics = [System.Drawing.Graphics]::FromImage($canvas)
     Initialize-Graphics $graphics
-    $artwork = [System.Drawing.Image]::FromFile($scratch)
     $inner = [int][math]::Round($size * $scale)
     $offset = [int][math]::Floor(($size - $inner) / 2)
-    $graphics.DrawImage($artwork, $offset, $offset, $inner, $inner)
+    $destinationRect = New-Object System.Drawing.Rectangle $offset, $offset, $inner, $inner
+    $graphics.DrawImage($artwork, $destinationRect, $sourceRect, [System.Drawing.GraphicsUnit]::Pixel)
     $graphics.Dispose()
     $artwork.Dispose()
 
     $canvas.Save($destination, [System.Drawing.Imaging.ImageFormat]::Png)
     $canvas.Dispose()
-    Remove-Item -LiteralPath $scratch -Force -ErrorAction SilentlyContinue
-    Write-Host "  $destination (vignette à $([math]::Round($scale * 100)) % du canevas)"
+    if ($scratch) { Remove-Item -LiteralPath $scratch -Force -ErrorAction SilentlyContinue }
+    Write-Host "  $destination (vignette normalisée à $([math]::Round($scale * 100)) % du canevas)"
 }
 
 # --- 1 & 2 : icônes claire et sombre, taille portée par le fichier ---------------
 Write-Host "Icônes de l'application :" -ForegroundColor Cyan
-New-AppIcon (Join-Path $root 'ico\clair.png')  (Join-Path $root 'ico\appicon_clair.png')  $canvasSize $ArtworkScale
-New-AppIcon (Join-Path $root 'ico\sombre.png') (Join-Path $root 'ico\appicon_sombre.png') $canvasSize $ArtworkScale
+New-AppIcon (Join-Path $root 'ico\Ico-Clair.png')  (Join-Path $root 'ico\appicon_clair.png')  $canvasSize $ClairScale
+New-AppIcon (Join-Path $root 'ico\Ico-Sombre.png') (Join-Path $root 'ico\appicon_sombre.png') $canvasSize $SombreScale
 
 
 # --- 3 : ressources Android de nuit ---------------------------------------------
@@ -249,7 +287,7 @@ $darkIcon.Dispose()
 $brush.Dispose()
 
 Write-Host ''
-Write-Host "Terminé : vignette à $([math]::Round($ArtworkScale * 100)) % du canevas (fond $Background)." -ForegroundColor Green
+Write-Host "Terminé : vignette claire à $([math]::Round($ClairScale * 100)) %, vignette sombre à $([math]::Round($SombreScale * 100)) % du canevas (fond $Background)." -ForegroundColor Green
 
 
 # --- Contrôle final : la couche de nuit doit avoir la même échelle que la claire ----
@@ -269,9 +307,9 @@ if (Test-Path $checkPath) {
     }
     $checkRatio = [math]::Round(($checkMaxX - $checkMinX + 1) / $check.Width, 3)
     $check.Dispose()
-    if ([math]::Abs($checkRatio - $ArtworkScale) -gt 0.02) {
-        throw "Icône de nuit incohérente : $checkRatio au lieu de $ArtworkScale — relancer le script (ressources non régénérées)."
+    if ([math]::Abs($checkRatio - $SombreScale) -gt 0.02) {
+        throw "Icône de nuit incohérente : $checkRatio au lieu de $SombreScale — relancer le script (ressources non régénérées)."
     }
-    Write-Host "Contrôle : icône de nuit à $([math]::Round($checkRatio * 100, 1)) % du canevas — cohérente avec l'icône claire." -ForegroundColor Green
+    Write-Host "Contrôle : icône de nuit à $([math]::Round($checkRatio * 100, 1)) % du canevas — cohérente avec $SombreScale attendu." -ForegroundColor Green
 }
 

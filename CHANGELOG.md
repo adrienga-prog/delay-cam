@@ -18,6 +18,29 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.17-beta.1] - 2026-12-20
+
+Icône claire réduite de 6 % : les deux vignettes avaient la **même géométrie**, l'écart
+perçu venait du contraste. `versionCode` **1017**.
+
+### Corrigé — icône claire paraissant plus grosse que la sombre
+- Mesure des deux fichiers livrés en 0.10.16 : vignette claire **0,94** et vignette
+  sombre **0,94** du canevas — géométriquement identiques, comme sur l'écran.
+- L'écart est **perceptuel** : la vignette blanche tranche fortement sur l'ardoise, la
+  sombre s'y fond ; à taille égale la claire paraît plus grande.
+- Deux échelles distinctes, désormais : `-ClairScale` **0,88** (marge d'ardoise visible,
+  rendu aligné sur la sombre à l'œil) et `-SombreScale` **0,94** (validée sur l'appareil).
+
+### Modifié — sources et normalisation
+- Les sources sont les PNG **déjà détourés** `ico/Ico-Clair.png` / `ico/Ico-Sombre.png`
+  (prendre les anciens dans `ico/Old/`). Le script ne détoure plus que si le fichier n'a
+  pas de transparence.
+- La mise à l'échelle se fait sur le **bbox de la vignette** (pixels opaques) et non sur
+  le fichier : deux sources avec des marges internes différentes donnent maintenant
+  exactement la même taille d'icône — vérifié : 0,88 (claire) / 0,94 (sombre).
+
+---
+
 ## [0.10.16-beta.1] - 2026-12-20
 
 Icône calée sur la taille **mesurée à l'écran**, par comparaison avec l'application

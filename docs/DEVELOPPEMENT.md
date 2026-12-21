@@ -41,42 +41,44 @@ renvoie ici.
 
 ## Icône de l'application
 
-Les sources sont dans `ico\` : `clair.png` et `sombre.png` (1254×1254, fond noir opaque,
-sans transparence). Deux fichiers **détourés** (fond noir rendu transparent) sont les
-seuls embarqués :
+Les sources sont les PNG **déjà détourés** `ico/Ico-Clair.png` et `ico/Ico-Sombre.png`
+(anciens fichiers dans `ico/Old/`). Deux fichiers normalisés sont les seuls embarqués :
 
 | Fichier | Rôle |
 |---|---|
 | `ico/appicon_clair.png` | icône du thème clair — `<MauiIcon>` de `Delay Cam.csproj` |
-| `ico/appicon_sombre.png` | icône du thème sombre — source de `scripts/Generate-NightIcons.ps1` |
+| `ico/appicon_sombre.png` | icône du thème sombre — source des `mipmap-night-*` |
 
-Une seule commande régénère tout (détourage + mise à l'échelle + icônes de nuit) :
+Une seule commande régénère tout (mise à l'échelle + icônes de nuit) :
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\Generate-Icons.ps1
 ```
 
-Le script inscrit la vignette à **94 % du canevas**. Cette valeur n'est pas théorique :
-elle a été mesurée sur le lanceur de l'appareil, en comparant avec l'icône de l'app
-tachymètre (même cellule) — 165 px de visuel dans une cellule de 176 px. À 61 % (zone
-sûre théorique d'Android), l'icône paraissait plus petite que les autres applications.
+La mise à l'échelle se fait sur le **bbox de la vignette** (pixels opaques), pas sur le
+fichier : deux sources aux marges internes différentes donnent ainsi exactement la même
+taille d'icône. Deux échelles distinctes :
+
+| Réglage | Valeur | Pourquoi |
+|---|---|---|
+| `-SombreScale` | **0,94** | validée sur l'appareil (même occupation que l'icône de l'app tachymètre : 165 px dans une cellule de 176 px) |
+| `-ClairScale` | **0,88** | la vignette blanche est très contrastée sur l'ardoise et paraissait plus grosse à géométrie égale (les deux étaient à 0,94) |
 
 Le script écrit aussi `Platforms\Android\Resources\mipmap-night-<densité>\` (`appicon.png`,
 `appicon_round.png`, `appicon_foreground.png`). Android choisit ces fichiers quand le
-système est en thème sombre.
+système est en thème sombre, et un contrôle final vérifie que leur échelle correspond bien
+à `-SombreScale`.
 
 La taille est donc portée par les **fichiers** : le `<MauiIcon>` de `Delay Cam.csproj` ne
-porte plus de `ForegroundScale`, et l'icône claire comme l'icône sombre utilisent la même
-échelle. Pour ajuster, un seul réglage :
+porte plus de `ForegroundScale`.
 
 ```powershell
-# 0,94 = taille de référence mesurée ; 0,80 = sensiblement plus petit
-powershell -ExecutionPolicy Bypass -File scripts\Generate-Icons.ps1 -ArtworkScale 0.94
+# ajuster une seule couche, sans toucher l'autre
+powershell -ExecutionPolicy Bypass -File scripts\Generate-Icons.ps1 -ClairScale 0.84
 ```
 
-Pour vérifier le rendu réel, mesurer sur une capture d'écran du lanceur le visuel de
-l'icône et le comparer à une icône de référence : `adb shell screencap -p /sdcard/s.png`
-puis analyse des pixels (le visuel doit occuper ≈ 94 % de la cellule).
+Pour vérifier le rendu réel, mesurer sur une capture d'écran l'étendue du visuel dans la
+cellule du lanceur : `adb shell screencap -p /sdcard/s.png`, puis analyse des pixels.
 
 ## Mémoire et performances
 

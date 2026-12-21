@@ -80,3 +80,6 @@ buildlog.htm
 *.dbproj.schemaview
 *.pfx
 *.publishsettings
+
+# --- Icônes : archive des anciennes sources (hors build) ---
+ico/Old/
