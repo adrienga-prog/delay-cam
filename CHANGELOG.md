@@ -40,6 +40,35 @@ Icônes refaites **à l'identique du projet GalliTachymeter**. `versionCode` **1
 
 ---
 
+## [0.10.18-beta.1] - 2026-12-21
+
+Icônes refaites **exactement comme le projet GalliTachymeter** : plus aucune icône
+adaptative, uniquement des bitmaps `ic_launcher.png` clair + nuit. `versionCode` **1018**.
+
+### Modifié — méthode d'icônes alignée sur le projet tachymètre
+- **Suppression de l'icône adaptative** : plus de `<MauiIcon>`, plus de
+  `mipmap-anydpi-v26`, plus de `ForegroundScale` à maintenir. Le rendu ne dépend donc
+  plus de la façon dont Resizetizer compose la couche avant.
+- `scripts/Generate-Icons.ps1` produit désormais, comme le tachymètre :
+  - `Platforms/Android/Resources/mipmap-<densité>/ic_launcher.png` — thème clair,
+    depuis `ico/Ico-Clair.png` ;
+  - `Platforms/Android/Resources/mipmap-night-<densité>/ic_launcher.png` — thème sombre,
+    depuis `ico/Ico-Sombre.png` ;
+  - densités **mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192 px**, visuel
+    plein cadre (le lanceur applique son gabarit aux deux thèmes de la même façon).
+- `AndroidManifest.xml` : `android:icon="@mipmap/ic_launcher"`, `android:roundIcon`
+  supprimé (le tachymètre n'en a pas).
+- Suppression des fichiers intermédiaires `ico/appicon_clair.png` et
+  `ico/appicon_sombre.png` : les sources sont `ico/Ico-Clair.png` / `ico/Ico-Sombre.png`.
+- Contrôle automatique en fin de script : chaque bitmap produit doit contenir le visuel
+  à l'échelle demandée, sinon le script échoue.
+
+### À noter
+- La maquette Windows garde l'icône par défaut du modèle WinUI (il n'y a plus de
+  `MauiIcon`) ; l'application Android n'est pas concernée.
+
+---
+
 ## [0.10.17-beta.1] - 2026-12-20
 
 Icône claire réduite de 6 % : les deux vignettes avaient la **même géométrie**, l'écart
