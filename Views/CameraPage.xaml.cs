@@ -2,6 +2,8 @@
 
 #if ANDROID
 using AndroidX.Core.View;
+#elif IOS || MACCATALYST
+using UIKit;
 #endif
 
 namespace Delay_Cam.Views
@@ -22,6 +24,9 @@ namespace Delay_Cam.Views
         private float _lastZoomSent = 1f;
         private DateTime _lastZoomSentAt = DateTime.MinValue;
         private int _lastFeedbackStep = int.MinValue;
+#if IOS || MACCATALYST
+        private readonly UISelectionFeedbackGenerator _zoomSelectionFeedback = new();
+#endif
         private int _delaySeconds = 5;
         private int _previousDelay = 5;
 
@@ -115,6 +120,7 @@ namespace Delay_Cam.Views
                 case GestureStatus.Started:
                     _pinchBaseZoom = ZoomRuler.Zoom;
                     _pinchAccumulated = 1f;
+                    _lastFeedbackStep = GetZoomFeedbackStep(ZoomRuler.Zoom);
                     break;
 
                 case GestureStatus.Running:
@@ -146,6 +152,7 @@ namespace Delay_Cam.Views
             {
                 case GestureStatus.Started:
                     _panBaseZoom = ZoomRuler.Zoom;
+                    _lastFeedbackStep = GetZoomFeedbackStep(ZoomRuler.Zoom);
                     break;
 
                 case GestureStatus.Running:
@@ -170,7 +177,7 @@ namespace Delay_Cam.Views
         }
 
         /// <summary>
-        /// Applique un facteur de zoom : ruban, pilule, retour haptique/sonore par cran, puis
+        /// Applique un facteur de zoom : ruban, pilule, retour haptique par graduation, puis
         /// envoi au moteur (throttlé : 1 % d'écart ou 100 ms).
         /// </summary>
         private void ApplyZoomValue(float zoom)
@@ -194,12 +201,12 @@ namespace Delay_Cam.Views
         }
 
         /// <summary>
-        /// Petit clic + vibration légère à chaque cran de 0,25× franchi (pas à chaque
-        /// événement de geste, sinon l'appareil vibrerait en continu).
+        /// Retour de sélection à chaque graduation visible franchie, sans vibration à
+        /// chaque événement du geste.
         /// </summary>
         private void PlayZoomFeedback(float zoom)
         {
-            int step = (int)Math.Round(zoom * 4);
+            int step = GetZoomFeedbackStep(zoom);
             if (step == _lastFeedbackStep)
             {
                 return;
@@ -207,31 +214,22 @@ namespace Delay_Cam.Views
 
             _lastFeedbackStep = step;
 
-            try
-            {
-                HapticFeedback.Default.Perform(HapticFeedbackType.Click);
-            }
-            catch
-            {
-                // Appareil sans retour haptique : on ignore.
-            }
-
 #if ANDROID
-            try
+            if (ZoomRuler.Handler?.PlatformView is global::Android.Views.View platformView)
             {
-                var audio = global::Android.App.Application.Context
-                    .GetSystemService(global::Android.Content.Context.AudioService)
-                    as global::Android.Media.AudioManager;
-
-                // Son de clic système (0 = AudioManager.FX_KEY_CLICK, constante historique
-                // d'Android) : respecte le réglage « son des touches » de l'utilisateur.
-                audio?.PlaySoundEffect((global::Android.Media.SoundEffect)0);
+                platformView.PerformHapticFeedback(global::Android.Views.FeedbackConstants.ClockTick);
             }
-            catch
-            {
-                // Aucun son système disponible : on ignore.
-            }
+#elif IOS || MACCATALYST
+            _zoomSelectionFeedback.SelectionChanged();
+            _zoomSelectionFeedback.Prepare();
+#else
+            HapticFeedback.Default.Perform(HapticFeedbackType.Click);
 #endif
+        }
+
+        private int GetZoomFeedbackStep(float zoom)
+        {
+            return (int)Math.Floor((zoom - ZoomRuler.MinZoom) / ZoomRuler.TickStep);
         }
 
         protected override async void OnAppearing()

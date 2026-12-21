@@ -1,6 +1,7 @@
 ﻿using Android.Media;
 using Delay_Cam.Services;
 using JavaFile = Java.IO.File;
+using System.Runtime.Versioning;
 
 namespace Delay_Cam.Platforms.Android.Camera
 {
@@ -144,9 +145,21 @@ namespace Delay_Cam.Platforms.Android.Camera
         }
 
         /// <summary>Démarre l'écriture du fichier (l'encodeur tourne déjà).</summary>
+        [SupportedOSPlatform("android26.0")]
         public bool StartRecording(int playbackFps)
         {
             if (_encoder == null) return false;
+
+            // MediaMuxer(FileDescriptor, …) n'existe qu'à partir d'Android 8 (API 26) :
+            // avant, l'appel lève NoSuchMethodError. Aucun repli n'est utile ici, car la
+            // sortie passe par MediaStore (is_pending / relative_path), lui-même
+            // inexploitable avant Android 10. Cette garde explicite prévient
+            // l'utilisateur et prouve l'API à l'analyseur de compatibilité (CA1416).
+            if (!OperatingSystem.IsAndroidVersionAtLeast(26))
+            {
+                Raise("Enregistrement haute cadence impossible avant Android 8 (API 26)");
+                return false;
+            }
 
             try
             {
@@ -170,7 +183,21 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _file = mediaFile;
                 _outputPath = mediaFile.DisplayName;
 
-                _muxer = new MediaMuxer(mediaFile.Descriptor.FileDescriptor, MuxerOutputType.Mpeg4);
+                // FileDescriptor est annoncé nullable par la liaison Java : sans ce
+                // contrôle, le compilateur signale un risque d'argument null (CS8604).
+                var fileDescriptor = mediaFile.Descriptor.FileDescriptor;
+                if (fileDescriptor == null)
+                {
+                    mediaFile.Delete();
+                    AppLog.Error("HS", "Descripteur du fichier vidéo indisponible");
+                    return false;
+                }
+
+                // L'appel est protégé ci-dessus par Android 8 (API 26) ; le composant
+                // d'analyse ne propage pas toujours cette garde à travers le try/catch.
+#pragma warning disable CA1416
+                _muxer = new MediaMuxer(fileDescriptor!, MuxerOutputType.Mpeg4);
+#pragma warning restore CA1416
                 _muxerStarted = false;
                 _trackIndex = -1;
                 _recording = true;
@@ -194,6 +221,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         }
 
         /// <summary>Arrête l'écriture, finalise le MP4 et retourne son chemin.</summary>
+        [SupportedOSPlatform("android26.0")]
         public string? StopRecording()
         {
             if (!_recording) return null;
@@ -246,6 +274,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         /// OutputFormatChanged n'arrive qu'une seule fois, souvent avant que
         /// l'utilisateur ne lance l'enregistrement.
         /// </summary>
+        [SupportedOSPlatform("android26.0")]
         private void StartMuxerIfPossible()
         {
             lock (_muxerLock)
@@ -287,7 +316,11 @@ namespace Delay_Cam.Platforms.Android.Camera
 
                     if (index == (int)MediaCodecInfoState.OutputFormatChanged)
                     {
-                        StartMuxerIfPossible();
+                        if (OperatingSystem.IsAndroidVersionAtLeast(26))
+                        {
+                            StartMuxerIfPossible();
+                        }
+
                         continue;
                     }
 
@@ -374,7 +407,9 @@ namespace Delay_Cam.Platforms.Android.Camera
                                 }
                             }
 
+#pragma warning disable CA1416
                             _muxer.WriteSampleData(_trackIndex, buffer, info);
+#pragma warning restore CA1416
                             _sampleIndex++;
                         }
                     }
@@ -399,7 +434,7 @@ namespace Delay_Cam.Platforms.Android.Camera
         {
             _running = false;
 
-            if (_recording)
+            if (_recording && OperatingSystem.IsAndroidVersionAtLeast(26))
             {
                 StopRecording();
             }

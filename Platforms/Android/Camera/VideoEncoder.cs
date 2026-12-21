@@ -119,6 +119,17 @@ namespace Delay_Cam.Platforms.Android.Camera
 
         public bool Start()
         {
+            // MediaMuxer(FileDescriptor, …) n'existe qu'à partir d'Android 8 (API 26) :
+            // avant, l'appel lève NoSuchMethodError. La sortie passant par MediaStore
+            // (is_pending / relative_path), inexploitable avant Android 10, aucun repli
+            // par fichier temporaire n'apporterait de fonctionnalité — on explique donc
+            // l'échec, et la garde prouve l'API à l'analyseur (CA1416).
+            if (!OperatingSystem.IsAndroidVersionAtLeast(26))
+            {
+                Raise("Enregistrement impossible avant Android 8 (API 26)");
+                return false;
+            }
+
             try
             {
                 var format = MediaFormat.CreateVideoFormat(MediaFormat.MimetypeVideoAvc, _width, _height);
@@ -148,7 +159,18 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _file = file;
                 _outputPath = file.DisplayName;
 
-                _muxer = new MediaMuxer(file.Descriptor.FileDescriptor, MuxerOutputType.Mpeg4);
+                // FileDescriptor est annoncé nullable par la liaison Java : sans ce
+                // contrôle, le compilateur signale un risque d'argument null (CS8604).
+                var fileDescriptor = file.Descriptor.FileDescriptor;
+                if (fileDescriptor == null)
+                {
+                    file.Delete();
+                    ReleaseCodec();
+                    Raise("Impossible d'ouvrir le fichier vidéo (descripteur invalide)");
+                    return false;
+                }
+
+                _muxer = new MediaMuxer(fileDescriptor!, MuxerOutputType.Mpeg4);
                 _muxerStarted = false;
                 _trackIndex = -1;
                 _encodedFrames = 0;

@@ -18,6 +18,19 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.19-beta.1] - 2026-12-21
+
+Correctifs caméra et retour de zoom. `versionCode` **1019**.
+
+### Corrigé
+- Protection des appels Android de zoom et d'encodage vidéo selon la version du système ;
+  signalement explicite si le descripteur du fichier vidéo est indisponible.
+- Maintien de l'écran actif pendant la capture et affichage cohérent des barres système
+  sur Android récent.
+- Synchronisation des graduations de zoom et du retour haptique.
+
+---
+
 ## [0.10.18-beta.1] - 2026-12-20
 
 Icônes refaites **à l'identique du projet GalliTachymeter**. `versionCode` **1018**.

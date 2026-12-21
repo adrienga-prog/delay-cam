@@ -40,17 +40,20 @@ namespace Delay_Cam.Platforms.Android
 
             try
             {
-                Window.SetNavigationBarColor(global::Android.Graphics.Color.ParseColor("#455A64"));
-                Window.SetStatusBarColor(global::Android.Graphics.Color.ParseColor("#455A64"));
+                if (!OperatingSystem.IsAndroidVersionAtLeast(35))
+                {
+                    Window.SetNavigationBarColor(global::Android.Graphics.Color.ParseColor("#455A64"));
+                    Window.SetStatusBarColor(global::Android.Graphics.Color.ParseColor("#455A64"));
+                }
 
                 // Le binding .NET n'expose pas setNavigationBarContrastEnforced (API 29+).
                 // Sans cet appel, Android 15/16 ajoute un voile sombre (~40 %) par-dessus
                 // la couleur demandée : la barre apparaît grise au lieu du bleu.
                 var method = Window.Class?.GetMethod(
                     "setNavigationBarContrastEnforced",
-                    Java.Lang.Boolean.Type);
+                    Java.Lang.Boolean.Type!);
 
-                method?.Invoke(Window, Java.Lang.Boolean.False);
+                method?.Invoke(Window, Java.Lang.Boolean.False!);
             }
             catch (Exception ex)
             {

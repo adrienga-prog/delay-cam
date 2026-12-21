@@ -2438,15 +2438,26 @@ namespace Delay_Cam.Platforms.Android.Camera
         }
 
         /// <summary>Applique le zoom courant à une requête de capture.</summary>
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
+            "Interoperability",
+            "CA1416:Validate platform compatibility",
+            Justification = "Le zoomRatio est uniquement utilisé sous les gardes Android 11/API 30 dans cette méthode.")]
         private void ApplyZoom(CaptureRequest.Builder request)
         {
             try
             {
                 if (_zoomRatio <= 1.001f && _minZoom >= 1f) return;
 
-                if (_useZoomRatio)
+                // ControlZoomRatio n'existe qu'à partir d'Android 11 (API 30) : `_useZoomRatio`
+                // n'est armé que sous cette garde (voir ReadZoomCapabilities), mais l'analyse
+                // de compatibilité (CA1416) ne raisonne pas sur un champ — la garde doit donc
+                // être répétée ici. Sous API 30, l'absence du zoomRatio fait retomber sur le
+                // recadrage capteur ci-dessous, comme sur une caméra sans caméra logique.
+                if (_useZoomRatio && OperatingSystem.IsAndroidVersionAtLeast(30))
                 {
+#pragma warning disable CA1416 // CaptureRequest.ControlZoomRatio est garanti API 30+ par la garde ci-dessus.
                     request.Set(CaptureRequest.ControlZoomRatio!, Java.Lang.Float.ValueOf(_zoomRatio));
+#pragma warning restore CA1416
                     return;
                 }
 
@@ -3081,6 +3092,12 @@ namespace Delay_Cam.Platforms.Android.Camera
                     return false;
                 }
 
+                if (!OperatingSystem.IsAndroidVersionAtLeast(26))
+                {
+                    Raise("Enregistrement haute cadence impossible avant Android 8 (API 26)");
+                    return false;
+                }
+
                 int slowPlaybackFps = Math.Min(30, _requestedFps);
 
                 if (!highSpeedEncoder.StartRecording(slowPlaybackFps)) return false;
@@ -3149,12 +3166,13 @@ namespace Delay_Cam.Platforms.Android.Camera
                 _isHighSpeedRecording = false;
 
                 var highSpeedEncoder = _probeEncoder;
-
                 // StopRecording() attend la fin du drain (jusqu'à 6 s) : hors du thread UI,
                 // sinon l'écran se fige après chaque arrêt d'enregistrement.
-                string? slowPath = highSpeedEncoder == null
-                    ? null
-                    : await Task.Run(() => highSpeedEncoder.StopRecording());
+                string? slowPath = null;
+                if (highSpeedEncoder != null)
+                {
+                    slowPath = await Task.Run(() => StopHighSpeedRecording(highSpeedEncoder));
+                }
 
                 // Une vidéo réellement écrite en haute cadence est la **preuve** que le mode
                 // fonctionne : la cadence est marquée confirmée (elle ne sera plus jamais
@@ -3176,6 +3194,12 @@ namespace Delay_Cam.Platforms.Android.Camera
             encoder.Dispose();
             _encoder = null;
             return path;
+        }
+
+        private static string? StopHighSpeedRecording(HighSpeedSurfaceEncoder encoder)
+        {
+            if (!OperatingSystem.IsAndroidVersionAtLeast(26)) return null;
+            return encoder.StopRecording();
         }
 
         private void StopRecordingInternal()

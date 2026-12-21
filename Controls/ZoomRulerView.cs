@@ -41,6 +41,13 @@ namespace Delay_Cam.Controls
 
         public float Zoom => _ruler.Zoom;
 
+        public float TickStep => GetTickStep(MinZoom, MaxZoom);
+
+        private static float GetTickStep(float minZoom, float maxZoom)
+        {
+            return (maxZoom - minZoom) <= 6f ? 0.5f : 1f;
+        }
+
         /// <summary>Fixe le facteur affiché ; <paramref name="animate"/> fait défiler le ruban.</summary>
         public void SetZoom(float zoom, bool animate = false)
         {
@@ -83,7 +90,7 @@ namespace Delay_Cam.Controls
 
                 float centerX = rect.Center.X;
                 float pixelsPerUnit = rect.Width / Math.Max(0.6f, (MaxZoom - MinZoom) * 2.2f);
-                float step = (MaxZoom - MinZoom) <= 6f ? 0.5f : 1f;
+                float step = GetTickStep(MinZoom, MaxZoom);
 
                 for (float value = MinZoom; value <= MaxZoom + 0.001f; value += step)
                 {

@@ -51,6 +51,11 @@ bitmaps « legacy » choisis par le lanceur.
 | `Platforms\Android\Resources\mipmap-night-<densité>\ic_launcher.png` | icône sombre (mêmes tailles) |
 | `Platforms\Android\AndroidManifest.xml` | `android:icon="@mipmap/ic_launcher"` (pas de `roundIcon`) |
 
+Les icônes **claires** sont les ressources **par défaut** (aucun qualificatif) ; les
+sombres ne sont que des variantes `-night`. Un appareil — ou un lanceur — qui ne gère
+pas les icônes thémées affiche donc **toujours la version claire**. Ne jamais
+intervertir les deux dossiers.
+
 Régénération (les 10 bitmaps, visuel plein cadre) :
 
 ```powershell
