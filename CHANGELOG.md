@@ -18,6 +18,28 @@ Le `versionCode` Android est dérivé automatiquement (`Majeure*10000 + Mineure*
 
 ---
 
+## [0.10.18-beta.1] - 2026-12-20
+
+Icônes refaites **à l'identique du projet GalliTachymeter**. `versionCode` **1018**.
+
+### Modifié — icônes « legacy », comme le tachymètre
+- Abandon de l'icône adaptative (`MauiIcon`, `mipmap-anydpi-v26`, `ForegroundScale`) :
+  les icônes sont désormais des bitmaps `ic_launcher.png` en **48 / 72 / 96 / 144 / 192 px**
+  dans `Platforms/Android/Resources/mipmap-*` (thème clair) et `mipmap-night-*` (thème
+  sombre), référencés par `android:icon="@mipmap/ic_launcher"`.
+- C'est exactement la méthode du projet tachymètre : mêmes noms de fichiers, mêmes
+  densités, pas d'icône adaptative, pas de `roundIcon`. Le lanceur applique donc le même
+  gabarit aux deux thèmes — ce qui supprime l'écart de taille perçu entre clair et sombre.
+- `scripts/Generate-Icons.ps1` réécrit : il produit les **10 bitmaps** depuis
+  `ico/Ico-Clair.png` et `ico/Ico-Sombre.png` (visuel plein cadre, comme les
+  `ic_launcher.png` du tachymètre) et vérifie le résultat.
+- `android:roundIcon` retiré du manifeste (le tachymètre n'en a pas).
+- `ico/appicon_clair.png` / `ico/appicon_sombre.png` supprimés : les sources sont
+  `ico/Ico-Clair.png` / `ico/Ico-Sombre.png`.
+- Effet de bord assumé : la maquette Windows utilise l'icône par défaut du modèle WinUI.
+
+---
+
 ## [0.10.17-beta.1] - 2026-12-20
 
 Icône claire réduite de 6 % : les deux vignettes avaient la **même géométrie**, l'écart

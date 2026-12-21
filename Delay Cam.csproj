@@ -136,21 +136,15 @@
     <ItemGroup>
 
         <!--
-            App Icon
-            La taille est portée par les fichiers : scripts\Generate-Icons.ps1 détoure
-            ico\clair.png / ico\sombre.png (fond noir opaque) puis inscrit la vignette
-            dans le canevas à 61 % (66 dp sur les 108 dp d'une icône adaptative = zone
-            sûre officielle d'Android). Aucun ForegroundScale ici : Resizetizer utilise
-            le fichier tel quel, la même échelle sert donc à l'icône claire et à l'icône
-            de nuit (mipmap-night-*), sans risque de divergence.
-            Color = fond de l'icône (même ardoise que l'application).
-            L'ancien dossier Resources\AppIcon (appicon.svg + icon.png) est supprimé :
-            il restait pris en compte par les inclusions par défaut de MAUI et produisait
-            l'ancienne icône photo.
+            Pas d'icône adaptative : même méthode que le projet GalliTachymeter.
+            Les icônes sont des bitmaps « legacy » générés par scripts\Generate-Icons.ps1
+            dans Platforms\Android\Resources\mipmap-<densité>\ic_launcher.png (thème clair)
+            et mipmap-night-<densité>\ic_launcher.png (thème sombre), référencés par
+            android:icon="@mipmap/ic_launcher" dans AndroidManifest.xml.
+            Le lanceur applique donc le même gabarit aux deux thèmes, et il n'y a plus de
+            MauiIcon / ForegroundScale à maintenir côté Android.
+            (La maquette Windows utilise l'icône par défaut du modèle WinUI.)
         -->
-        <MauiIcon Include="ico\appicon_clair.png"
-                  Link="appicon.png"
-                  Color="#455A64" />
 
         <!-- Splash Screen -->
         <MauiSplashScreen
